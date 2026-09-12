@@ -297,6 +297,36 @@ internal sealed partial class SystemDayBoardForm
         DrawTemperatureAxis(g, plot, axisFont);
         DrawPeakMarker(g, plot, 1, values[1], axisFont, false);
         DrawPeakMarker(g, plot, 7, values[7], axisFont, true);
+        DrawMarks(g, plot, axisFont);
+    }
+
+    // User bookmarks from the "标记" footer button (Core/SystemDayBoardForm.cs owns the list and the
+    // click handler). Drawn last so the dashed line sits over the series/peak markers, not under
+    // them. A mark outside the currently selected range's [StartLocal, EndLocal] is simply skipped --
+    // switching range brings it back, nothing is mutated or dropped.
+    private void DrawMarks(Graphics g, Rectangle plot, Font font)
+    {
+        if (this.marks.Count == 0) return;
+
+        using (Pen dashed = new Pen(DesignTokens.Colors.Danger, Math.Max(1.0f, this.LayerScale)))
+        using (SolidBrush label = new SolidBrush(DesignTokens.Colors.Danger))
+        using (StringFormat centered = CreateFormat(StringAlignment.Center))
+        {
+            dashed.DashStyle = DashStyle.Dash;
+            for (int i = 0; i < this.marks.Count; i++)
+            {
+                SystemDayMark mark = this.marks[i];
+                if (mark.TimestampLocal < this.snapshot.StartLocal || mark.TimestampLocal > this.snapshot.EndLocal) continue;
+
+                int x = ResolveTimeX(plot, mark.TimestampLocal);
+                g.DrawLine(dashed, x, plot.Top, x, plot.Bottom);
+
+                string idText = "0x" + mark.Id.ToString("X", CultureInfo.InvariantCulture);
+                int labelWidth = S(36);
+                int labelLeft = Math.Max(plot.Left, Math.Min(plot.Right - labelWidth, x - labelWidth / 2));
+                g.DrawString(idText, font, label, new Rectangle(labelLeft, plot.Top + S(2), labelWidth, S(12)), centered);
+            }
+        }
     }
 
     internal bool SmoothingEnabled
@@ -755,14 +785,15 @@ internal sealed partial class SystemDayBoardForm
                 ? "24小时 ›"
                 : "近一周 ›";
         bool smoothing = this.SmoothingEnabled;
-        DrawFooterAction(g, GetRangeActionBounds(), rangeText, DesignTokens.Colors.Success, bodyFont);
+        DrawFooterAction(g, GetMarkActionBounds(), "标记", DesignTokens.Colors.Success, bodyFont);
+        DrawFooterAction(g, GetCloseBounds(), "关闭", DesignTokens.Colors.Danger, bodyFont);
         DrawFooterAction(
             g,
             GetSmoothingActionBounds(),
             smoothing ? "平滑 开" : "平滑 关",
             smoothing ? DesignTokens.Colors.Accent : DesignTokens.Colors.GlyphMuted,
             bodyFont);
-        DrawFooterAction(g, GetCloseBounds(), "关闭", DesignTokens.Colors.Danger, bodyFont);
+        DrawFooterAction(g, GetRangeActionBounds(), rangeText, DesignTokens.Colors.Success, bodyFont);
         using (SolidBrush muted = new SolidBrush(DesignTokens.Colors.GlyphMuted))
         using (StringFormat far = CreateFormat(StringAlignment.Far))
         {
@@ -770,33 +801,42 @@ internal sealed partial class SystemDayBoardForm
             string hint = smoothing && window >= 3
                 ? "曲线已平滑（" + window.ToString(CultureInfo.InvariantCulture) + " 点滑动平均 · 弧线连点）· 摘要与峰值仍为原始采样"
                 : "共享 0–100% 轴 · 右轴 °C · NET 按峰值归一";
-            int logLeft = Math.Min(bounds.Right, GetCloseBounds().Right + S(5));
+            int logLeft = Math.Min(bounds.Right, GetRangeActionBounds().Right + S(5));
             g.DrawString(hint, smallFont, muted, new Rectangle(logLeft, bounds.Top, Math.Max(0, bounds.Right - logLeft), bounds.Height), far);
         }
-    }
-
-    private Rectangle GetSmoothingActionBounds()
-    {
-        Rectangle rangeAction = GetRangeActionBounds();
-        return new Rectangle(rangeAction.Right + S(4), rangeAction.Top, S(62), rangeAction.Height);
-    }
-
-    private Rectangle GetCloseBounds()
-    {
-        Rectangle smoothingAction = GetSmoothingActionBounds();
-        return new Rectangle(smoothingAction.Right + S(4), smoothingAction.Top, S(42), smoothingAction.Height);
     }
 
     // Bottom-left origin and height deliberately match the other seven boards' shared footer rule
     // (bottom-left, MeasureLineHeight(smallFont@S(8.4f), S(5)) == S(16) at this board's own default
     // scale -- verified against GuardBoardForm.DrawFooter's measured height before hardcoding it
     // here) rather than this board's own S(8.2f) labelFont/S(24) row it used before. It stays a fixed
-    // literal rather than a live measurement because GetRangeActionBounds/GetSmoothingActionBounds/
-    // GetCloseBounds are also called from OnMouseUp (Core/SystemDayBoardForm.cs), which has no
-    // Graphics to measure with.
+    // literal rather than a live measurement because GetMarkActionBounds/GetCloseBounds/
+    // GetSmoothingActionBounds/GetRangeActionBounds are also called from OnMouseUp
+    // (Core/SystemDayBoardForm.cs), which has no Graphics to measure with. Order left-to-right is
+    // Mark, Close, Smoothing, Range -- Close sits second rather than trailing the row the way the
+    // other seven boards' single primary+Close pair does, because this board carries three
+    // non-destructive view controls after it; user-directed layout, not a rule violation.
+    private Rectangle GetMarkActionBounds()
+    {
+        return new Rectangle(S(10), this.Height - S(10) - S(16), S(42), S(16));
+    }
+
+    private Rectangle GetCloseBounds()
+    {
+        Rectangle markAction = GetMarkActionBounds();
+        return new Rectangle(markAction.Right + S(4), markAction.Top, S(42), markAction.Height);
+    }
+
+    private Rectangle GetSmoothingActionBounds()
+    {
+        Rectangle closeAction = GetCloseBounds();
+        return new Rectangle(closeAction.Right + S(4), closeAction.Top, S(62), closeAction.Height);
+    }
+
     private Rectangle GetRangeActionBounds()
     {
-        return new Rectangle(S(10), this.Height - S(10) - S(16), S(76), S(16));
+        Rectangle smoothingAction = GetSmoothingActionBounds();
+        return new Rectangle(smoothingAction.Right + S(4), smoothingAction.Top, S(76), smoothingAction.Height);
     }
 
     private void DrawFooterAction(Graphics g, Rectangle bounds, string text, Color semanticColor, Font font)

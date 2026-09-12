@@ -10,11 +10,11 @@ using System.Windows.Forms;
 // (title + running dot + time-since-last-success), a divider, a single-row toolbar (context-aware
 // toggle, rounds stepper, model chip), a caption-source row, a failure alert strip that takes zero
 // height when there is no recent failure, an article toolbar, the article itself -- translation on
-// top, source language below -- filling whatever height is left, and a bottom cluster pinned to the
-// board's bottom edge: the GenieX/Live-Captions/settings row directly above a primary-action (start/
-// stop) + Close row. That bottom row's geometry deliberately matches the other seven boards' shared
-// footer rule (bottom-left, MeasureLineHeight(smallFont, S(5)) height) -- see the comment at its
-// DrawBoard call site -- rather than this board's own S(8.5f) toolbar font/height.
+// top, source language below -- filling whatever height is left, and one bottom row pinned to the
+// board's bottom edge: 翻译设置/启动-暂停翻译/关闭 left-aligned, GenieX/实时字幕 right-aligned in the
+// same row. That row's geometry deliberately matches the other seven boards' shared footer rule
+// (bottom-left, MeasureLineHeight(smallFont, S(5)) height) -- see the comment at its DrawBoard call
+// site -- rather than this board's own S(8.5f) toolbar font/height.
 //
 // The article replaced a list of recent rows from the translator's own history database. That list
 // showed the same sentences this app already renders on its caption strip, in a worse form: the DB
@@ -107,27 +107,25 @@ internal sealed partial class CaptionsBoardForm
         Rectangle articleToolbar = new Rectangle(content.Left, y, content.Width, articleToolbarHeight);
         y = articleToolbar.Bottom + S(6);
 
-        // Bottom action cluster, pinned to the board's own bottom-right corner using the SAME left
+        // Bottom action row, pinned to the board's own bottom-left corner using the SAME left
         // origin/bottom inset as GuardBoardForm/ResetSpeedBoardForm's footers (S(10), not this
         // board's own S(14) content pad) -- this is what brings the primary action (start/stop) and
         // Close into the exact same bottom-left position and size the other seven boards use for
         // theirs (see Docs/Performance-And-Window-Runtime.md section 6), verified pixel-identical
         // against GuardBoardForm's rendered footer before landing on these numbers. footerFont /
         // actionRowHeight likewise use the exact same MeasureLineHeight(smallFont, S(5)) formula
-        // those boards apply, not this board's own S(8.5f) bodyFont. The service/settings row that
-        // used to sit right under the header moves to sit directly above this action row instead:
-        // "can this work at all" only matters once the user is already looking at the controls that
-        // start or stop it. This intentionally creates a small seam against the rest of this board's
-        // own S(14)-padded content above it -- a uniform bottom-left anchor across all seven boards
-        // is the more visible inconsistency to fix.
+        // those boards apply, not this board's own S(8.5f) bodyFont. Everything that used to sit in
+        // the header-adjacent service-status row now shares this one row: 翻译设置/启动-暂停翻译/关闭
+        // left-aligned, GenieX/实时字幕 right-aligned in the same row -- a single bottom-right pair of
+        // status chips rather than a whole separate row above the buttons. This intentionally creates
+        // a small seam against the rest of this board's own S(14)-padded content above it -- a
+        // uniform bottom-left anchor across all seven boards is the more visible inconsistency to fix.
         int footerPad = S(10);
         Font footerFont = this.fontCache.GetUi(S(8.4f), FontStyle.Regular);
         int actionRowHeight = MeasureLineHeight(g, footerFont, S(5));
         Rectangle actionRow = new Rectangle(footerPad, this.Height - footerPad - actionRowHeight, this.Width - footerPad * 2, actionRowHeight);
-        int statusRowHeight = S(24);
-        Rectangle statusRow = new Rectangle(footerPad, actionRow.Top - S(6) - statusRowHeight, this.Width - footerPad * 2, statusRowHeight);
 
-        Rectangle articleArea = new Rectangle(content.Left, y, content.Width, Math.Max(1, statusRow.Top - S(8) - y));
+        Rectangle articleArea = new Rectangle(content.Left, y, content.Width, Math.Max(1, actionRow.Top - S(8) - y));
 
         DrawHeader(g, header, titleFont, bodyFont, monoFont);
         DrawToolbar(g, toolbar, labelFont, bodyFont, monoFont, glyphFont, recordHitTargets);
@@ -142,8 +140,7 @@ internal sealed partial class CaptionsBoardForm
         // make, and drawing the toolbar first would leave both one frame behind.
         DrawArticle(g, articleArea, strongFont, smallFont, monoSmallFont);
         DrawArticleToolbar(g, articleToolbar, smallFont, smallFont, monoSmallFont, glyphFont, recordHitTargets);
-        DrawServiceStatusRow(g, statusRow, labelFont, recordHitTargets);
-        DrawBottomActionRow(g, actionRow, footerFont, recordHitTargets);
+        DrawBottomActionRow(g, actionRow, footerFont, labelFont, recordHitTargets);
 
         EdgeDockTabForm.DrawBoardAccentBorder(g, this.Size, EdgeDockTabRole.Captions, this.LayerScale);
     }
@@ -188,23 +185,16 @@ internal sealed partial class CaptionsBoardForm
         }
     }
 
-    // Two dependency chips and an independent settings button, left-aligned. A chip that is UP registers no hit target at all --
-    // clicking a healthy service must never be able to restart it by accident (GenieX in particular
-    // costs ~10s of model reload).
-    private void DrawServiceStatusRow(Graphics g, Rectangle bounds, Font labelFont, bool recordHitTargets)
+    // Chip width formula duplicated from DrawServiceChip below (not extracted into a shared
+    // out-param) so DrawBottomActionRow can right-align GenieX/实时字幕 by computing their total
+    // width before drawing either -- DrawServiceChip itself only returns where a chip PLACED at a
+    // given left edge ENDS, which is only useful for left-to-right chaining, not for right-alignment.
+    private int MeasureServiceChipWidth(Graphics g, string label, Font font)
     {
-        bool busy = this.operationRunning;
-        int gap = S(6);
-        int x = bounds.Left;
-
-        x = DrawServiceChip(g, x, bounds, "GenieX", this.snapshot.GenieXRunning, CaptionsHitAction.GenieXStart, labelFont, busy, recordHitTargets) + gap;
-        x = DrawServiceChip(g, x, bounds, "实时字幕", this.snapshot.LiveCaptionsRunning, CaptionsHitAction.LiveCaptionsStart, labelFont, busy, recordHitTargets) + gap;
-        // Settings belong to the independent program; keep the DCA board a command client.
-        string label = "翻译设置";
-        int width = MeasureTextWidth(g, label, labelFont) + S(20);
-        Rectangle settingsBounds = new Rectangle(x, bounds.Top, width, bounds.Height);
-        DrawToolbarButton(g, settingsBounds, label, DesignTokens.Colors.TextMuted, labelFont, busy);
-        if (recordHitTargets && !busy) this.hitTargets.Add(new CaptionsHitTarget { Bounds = settingsBounds, Action = CaptionsHitAction.TranslatorSettings });
+        int dotSize = S(7);
+        int innerPad = S(8);
+        int labelWidth = MeasureTextWidth(g, label, font) + S(8);
+        return innerPad + dotSize + S(5) + labelWidth + innerPad;
     }
 
     private int DrawServiceChip(
@@ -459,18 +449,33 @@ internal sealed partial class CaptionsBoardForm
         }
     }
 
-    // Primary action (start/stop) + Close, pinned to the board's bottom-left corner. Geometry (font,
-    // row height, left origin) is handed in by DrawBoard already matched to the other seven boards'
-    // shared footer rule -- see the comment at that call site -- so this method only has to place the
-    // two buttons left-to-right inside it, the same way GuardBoardForm.DrawFooter and
-    // ResetSpeedBoardForm.DrawFooter place theirs. The attribution text this row used to carry on its
-    // trailing edge is dropped: the row is denser now (it shares space with the service/settings chips
-    // directly above it), and no other board's footer carries a decorative label either.
-    private void DrawBottomActionRow(Graphics g, Rectangle bounds, Font font, bool recordHitTargets)
+    // Everything that used to be split across two rows (a service-status row under the header, a
+    // toggle+close pair at the end of the middle toolbar) now lives in one row pinned to the board's
+    // bottom-left corner. Geometry (font, row height, left origin) is handed in by DrawBoard already
+    // matched to the other seven boards' shared footer rule -- see the comment at that call site.
+    // Left-to-right: 翻译设置, 启动/暂停翻译 (primary), 关闭 (close) -- the same order and shape
+    // GuardBoardForm.DrawFooter/ResetSpeedBoardForm.DrawFooter use for their own primary+close pairs,
+    // with 翻译设置 added ahead of them since this board has one more real control than theirs do.
+    // GenieX/实时字幕 are right-aligned in the same row: their total width is measured up front
+    // (MeasureServiceChipWidth) so they can be placed from bounds.Right backward, then drawn normally
+    // left-to-right from that computed start. The attribution text this row used to carry is dropped:
+    // the row is denser now, and no other board's footer carries a decorative label either.
+    private void DrawBottomActionRow(Graphics g, Rectangle bounds, Font buttonFont, Font chipFont, bool recordHitTargets)
     {
         bool busy = this.operationRunning;
         int gap = S(4);
         int x = bounds.Left;
+
+        string settingsLabel = "翻译设置";
+        int settingsWidth = Math.Min(bounds.Width, Math.Max(S(42), MeasureTextWidth(g, settingsLabel, buttonFont) + S(14)));
+        Rectangle settingsBounds = new Rectangle(x, bounds.Top, settingsWidth, bounds.Height);
+        DrawToolbarButton(g, settingsBounds, settingsLabel, DesignTokens.Colors.TextMuted, buttonFont, busy);
+        if (recordHitTargets && !busy)
+        {
+            this.hitTargets.Add(new CaptionsHitTarget { Bounds = settingsBounds, Action = CaptionsHitAction.TranslatorSettings });
+        }
+
+        x = settingsBounds.Right + gap;
 
         bool runningPending = busy && this.pendingAction == CaptionsHitAction.ToggleRunning;
         string toggleLabel = runningPending ? "处理中…" : (this.snapshot.IsRunning ? "◼ 暂停翻译" : "▶ 启动翻译");
@@ -479,9 +484,9 @@ internal sealed partial class CaptionsBoardForm
         Color toggleColor = this.snapshot.IsRunning
             ? EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.Captions)
             : DesignTokens.Colors.Success;
-        int toggleButtonWidth = Math.Min(bounds.Width, Math.Max(S(42), MeasureTextWidth(g, toggleLabel, font) + S(14)));
+        int toggleButtonWidth = Math.Min(bounds.Width, Math.Max(S(42), MeasureTextWidth(g, toggleLabel, buttonFont) + S(14)));
         Rectangle toggleButtonBounds = new Rectangle(x, bounds.Top, toggleButtonWidth, bounds.Height);
-        DrawToolbarButton(g, toggleButtonBounds, toggleLabel, toggleColor, font, busy);
+        DrawToolbarButton(g, toggleButtonBounds, toggleLabel, toggleColor, buttonFont, busy);
         if (recordHitTargets && !busy)
         {
             this.hitTargets.Add(new CaptionsHitTarget { Bounds = toggleButtonBounds, Action = CaptionsHitAction.ToggleRunning });
@@ -490,13 +495,24 @@ internal sealed partial class CaptionsBoardForm
         x = toggleButtonBounds.Right + gap;
 
         string closeLabel = "✕ 关闭";
-        int closeWidth = Math.Min(Math.Max(0, bounds.Right - x), Math.Max(S(42), MeasureTextWidth(g, closeLabel, font) + S(14)));
+        int closeWidth = Math.Min(Math.Max(0, bounds.Right - x), Math.Max(S(42), MeasureTextWidth(g, closeLabel, buttonFont) + S(14)));
         Rectangle closeBounds = new Rectangle(x, bounds.Top, closeWidth, bounds.Height);
-        DrawToolbarButton(g, closeBounds, closeLabel, DesignTokens.Colors.Danger, font, false);
+        DrawToolbarButton(g, closeBounds, closeLabel, DesignTokens.Colors.Danger, buttonFont, false);
         if (recordHitTargets)
         {
             this.hitTargets.Add(new CaptionsHitTarget { Bounds = closeBounds, Action = CaptionsHitAction.Close });
         }
+
+        int chipGap = S(6);
+        int genieXWidth = MeasureServiceChipWidth(g, "GenieX", chipFont);
+        int liveCaptionsWidth = MeasureServiceChipWidth(g, "实时字幕", chipFont);
+        int rightStart = bounds.Right - liveCaptionsWidth - chipGap - genieXWidth;
+        // Guard against the left buttons and right chips colliding at the narrowest supported board
+        // width: let the chips give way against Close's right edge rather than overlap it. Both stay
+        // independently clickable; only their drawn edges could end up touching.
+        rightStart = Math.Max(rightStart, closeBounds.Right + gap);
+        int chipX = DrawServiceChip(g, rightStart, bounds, "GenieX", this.snapshot.GenieXRunning, CaptionsHitAction.GenieXStart, chipFont, busy, recordHitTargets) + chipGap;
+        DrawServiceChip(g, chipX, bounds, "实时字幕", this.snapshot.LiveCaptionsRunning, CaptionsHitAction.LiveCaptionsStart, chipFont, busy, recordHitTargets);
     }
 
     private void DrawToggle(Graphics g, Rectangle bounds, bool on, bool busy)

@@ -23,6 +23,19 @@ internal sealed partial class SystemDayBoardForm
             RenderSampleSupport.SaveComposited(outputDir, Path.GetFileName(path), form.Width, form.Height, 255, form.DrawWindowContent);
             Console.WriteLine("System Day board -> " + path + " (" + form.Width + "x" + form.Height + ")");
 
+            // Third variant with two bookmarks seeded inside the fixture's own (narrow, ~40-minute)
+            // window: visual coverage for DrawMarks' red dashed line + hex id, which the geometry
+            // self-test below cannot see (it only proves the button doesn't crash/overlap, not that
+            // the line lands in the right place). Offsets are minutes into the fixture, not real
+            // wall-clock time -- large offsets silently render nothing, which is what sent this
+            // debugging in the first place; keep them inside [0, fixture duration).
+            form.marks.Add(new SystemDayMark { TimestampLocal = fixture.StartLocal.AddMinutes(10), Id = 1 });
+            form.marks.Add(new SystemDayMark { TimestampLocal = fixture.StartLocal.AddMinutes(28), Id = 0xAF });
+            string markedPath = Path.Combine(outputDir, "system-day-board-marked.png");
+            RenderSampleSupport.SaveComposited(outputDir, Path.GetFileName(markedPath), form.Width, form.Height, 255, form.DrawWindowContent);
+            Console.WriteLine("System Day board (marked) -> " + markedPath);
+            form.marks.Clear();
+
             form.CurrentSettings.SystemDayBoardSmoothingEnabled = true;
             string smoothedPath = Path.Combine(outputDir, "system-day-board-smoothed.png");
             RenderSampleSupport.SaveComposited(outputDir, Path.GetFileName(smoothedPath), form.Width, form.Height, 255, form.DrawWindowContent);
@@ -220,9 +233,26 @@ internal sealed partial class SystemDayBoardForm
                 !string.Equals(form.FormatPeakSuffix(1), rawPeakSuffix, StringComparison.Ordinal))
                 throw new InvalidOperationException("System Day smoothing must not change summary or legend readouts.");
 
-            if (form.GetSmoothingActionBounds().IntersectsWith(form.GetRangeActionBounds()) ||
-                form.GetSmoothingActionBounds().IntersectsWith(form.GetCloseBounds()))
+            if (form.GetMarkActionBounds().IntersectsWith(form.GetCloseBounds()) ||
+                form.GetMarkActionBounds().IntersectsWith(form.GetSmoothingActionBounds()) ||
+                form.GetMarkActionBounds().IntersectsWith(form.GetRangeActionBounds()) ||
+                form.GetCloseBounds().IntersectsWith(form.GetSmoothingActionBounds()) ||
+                form.GetCloseBounds().IntersectsWith(form.GetRangeActionBounds()) ||
+                form.GetSmoothingActionBounds().IntersectsWith(form.GetRangeActionBounds()))
                 throw new InvalidOperationException("System Day footer actions must not overlap.");
+            if (form.GetMarkActionBounds().Left != form.S(10) || form.GetMarkActionBounds().Top != form.GetCloseBounds().Top)
+                throw new InvalidOperationException("System Day mark action must anchor the shared bottom-left footer origin.");
+
+            // 标记：加到超过上限必须淘汰最旧的一条而不是无限增长；范围外的标记必须被跳过而不是抛异常。
+            for (int i = 0; i < SystemDayBoardForm.MaxMarks + 5; i++) form.AddMark();
+            if (form.marks.Count != SystemDayBoardForm.MaxMarks)
+                throw new InvalidOperationException("System Day marks must cap at MaxMarks instead of growing unbounded.");
+            if (form.marks[form.marks.Count - 1].Id <= form.marks[0].Id)
+                throw new InvalidOperationException("System Day mark ids must keep incrementing after the list caps.");
+            using (Bitmap markBitmap = new Bitmap(form.Width, form.Height, PixelFormat.Format32bppPArgb))
+            using (Graphics markGraphics = Graphics.FromImage(markBitmap))
+                form.DrawWindowContent(markGraphics); // must not throw even with a full mark list and an out-of-range mark mixed in
+            form.marks.Clear();
 
             // 弧线连点的张力必须留在温和区间：调高会让方波型数据在台阶处明显过冲，
             // 调到 0 就退化成折线、平滑态和原始态看不出区别。
@@ -230,6 +260,6 @@ internal sealed partial class SystemDayBoardForm
                 throw new InvalidOperationException("System Day smoothing curve tension must stay in the gentle range.");
             form.CurrentSettings.SystemDayBoardSmoothingEnabled = false;
         }
-        Console.WriteLine("System Day board: PASS 648x400, shared 0-100% axis, unified ticks, rise=red, fall=cyan, in-range peaks, gap-safe smoothing drawn as tensioned arcs with raw readouts, three non-overlapping footer actions");
+        Console.WriteLine("System Day board: PASS 648x400, shared 0-100% axis, unified ticks, rise=red, fall=cyan, in-range peaks, gap-safe smoothing drawn as tensioned arcs with raw readouts, four non-overlapping footer actions (mark/close/smoothing/range), capped incrementing marks");
     }
 }

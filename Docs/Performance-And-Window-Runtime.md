@@ -1,6 +1,6 @@
 # 性能采样、可见表面与运行时架构
 
-适用版本：2.0.0.92
+适用版本：2.0.0.93
 
 本文说明性能采样、隐藏宿主、headless 数据所有者、左右边缘可见表面、分层渲染、可见性、显示恢复与布局编辑的现行边界。
 
@@ -152,7 +152,7 @@ Network, SpecBoard, CodexTask, Guard, CodexIq, ResetSpeed, SystemDay
 
 展开 board 的 X 统一固定为 `workArea.Left + tab.Width`，因此七块 board 水平对齐。board 之间按产品规则互斥；后打开者收起其它 board。每个 board 仍拥有自己的数据和显示 tick，tab 不复制业务 reader。重置与速蹬看板只读取 `CodexRadarForm.BuildResetSpeedBoardSnapshot()` 的缓存投影；系统日记复用现有性能与 Power/Thermal 快照，细节见 `Docs/SystemDayBoard-Architecture.md`。
 
-七块 board 的底部操作轨统一从左缘（`S(10)`）开始、贴底边留 `S(10)`，行高统一为 `MeasureLineHeight(smallFont@S(8.4f), S(5))`（默认缩放下恰为 `S(16)`）：主操作使用 `Success` 语义绿色，关闭使用 `Danger` 红色，按钮按实测字体宽度加左右各 14 逻辑像素留白且不窄于 42，按钮间距为 4，状态区再留 5。Network、Spec Board、Codex Task 保留刷新、管理和视图切换；GUARD 使用设置；Codex IQ 与重置/速蹬使用 cache-only 刷新；System Day 在单枚范围按钮（”今天 → 24 小时 → 近一周”循环切换）之后还有一枚平滑开关，两枚按钮再接关闭；Captions 的主操作是启动/暂停翻译，GenieX/实时字幕/翻译设置三个服务与设置控制紧贴在该行正上方而不是标题下方——“能不能工作”只有在用户已经看到启停控制时才重要。System Day 的三个按钮宽度仍是固定字面量而非实测：`GetRangeActionBounds`/`GetSmoothingActionBounds`/`GetCloseBounds` 同时被 `OnMouseUp` 直接调用做命中测试，那里没有 `Graphics` 可供测量。各 board 不再保留顶部重复关闭符号。
+七块 board 的底部操作轨统一从左缘（`S(10)`）开始、贴底边留 `S(10)`，行高统一为 `MeasureLineHeight(smallFont@S(8.4f), S(5))`（默认缩放下恰为 `S(16)`）：按钮按实测字体宽度加左右各 14 逻辑像素留白且不窄于 42，按钮间距为 4，状态区再留 5。Network、Spec Board、Codex Task 保留刷新、管理和视图切换；GUARD 使用设置（`Success` 绿）+ 关闭（`Danger` 红）两枚。System Day 是从左到右 标记（`Success` 绿）→ 关闭（`Danger` 红）→ 平滑开/关（`Accent`/`GlyphMuted`）→ 范围循环（”今天 → 24 小时 → 近一周”，`Success` 绿）四枚，关闭按用户要求排在第二个而不是行尾；标记会在共享图表当前时间处画一条红色虚线，线上方贴一个红色十六进制编号（`SystemDayBoardForm.marks`，board 本地内存态、不落盘、不参与快照，超过 `MaxMarks`(64) 先淘汰最旧的一条；落在当前所选范围之外的标记只是跳过不画，切换范围能找回）；四枚按钮宽度仍是固定字面量而非实测，因为 `GetMarkActionBounds`/`GetCloseBounds`/`GetSmoothingActionBounds`/`GetRangeActionBounds` 同时被 `OnMouseUp` 直接调用做命中测试，那里没有 `Graphics` 可供测量。Codex IQ 与重置/速蹬使用 cache-only 刷新（`Success` 绿）+ 关闭；Captions 是 翻译设置 → 启动/暂停翻译（主操作） → 关闭，三枚左对齐，GenieX/实时字幕两个服务状态芯片右对齐在同一行——原来贴在标题下方的整行服务状态已经并入这一行，不再单占一行。各 board 不再保留顶部重复关闭符号。
 
 七块 board 共同采用提高后的可读性下限：标题、正文、辅助信息、图表标签和底栏分别按所在 board 的真实宽度分级放大；固定 648×400、Network 240×400、Spec 480×640、GUARD 640×800 与 Codex Task 300×400 样张必须保持无串栏。字号仍从窗口级 `UiFontCache` 取得，行高和按钮宽度按字体实测，长文本只在自己的矩形内省略；放大字号不改变 board footprint、命中区语义、数据 owner 或刷新周期。
 

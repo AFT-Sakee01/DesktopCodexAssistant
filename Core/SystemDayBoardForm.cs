@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Text;
@@ -17,6 +18,13 @@ internal sealed partial class SystemDayBoardForm : LayeredWidgetFormBase
     private Func<Point> cursorPositionProvider;
     private SystemDayBoardSnapshot snapshot;
     private SystemDayRange selectedRange = SystemDayRange.Today;
+    // User-placed timeline bookmarks (red dashed line + hex id, see DrawMarks in the .Layout.cs
+    // partial). Board-local UI state, not part of the owner-provided snapshot: WidgetForm/
+    // SystemDayHistoryStore never sample or persist these, so they do not survive a restart. Capped
+    // rather than unbounded so a spam-clicked session cannot grow this list forever.
+    private readonly List<SystemDayMark> marks = new List<SystemDayMark>();
+    private int nextMarkId = 1;
+    private const int MaxMarks = 64;
     private EdgeDockTabForm dockTab;
     private DateTime nextSnapshotRefreshUtc = DateTime.MinValue;
     private DateTime dockPointerLeftUtc = DateTime.MinValue;
@@ -409,14 +417,32 @@ internal sealed partial class SystemDayBoardForm : LayeredWidgetFormBase
 
     private void SelectNextRange()
     {
-        // The shared footer contract allows one primary action beside Close. Cycling preserves
-        // all three time views without introducing hidden I/O or extra footer controls.
+        // Cycling preserves all three time views without introducing hidden I/O.
         SystemDayRange next = this.selectedRange == SystemDayRange.Today
             ? SystemDayRange.Last24Hours
             : this.selectedRange == SystemDayRange.Last24Hours
                 ? SystemDayRange.LastWeek
                 : SystemDayRange.Today;
         SelectRange(next);
+    }
+
+    // Drops a bookmark at "now" -- not at whatever time the cursor happens to be over, since this
+    // board has no notion of hovering a specific timestamp on the shared plot. DrawMarks (see the
+    // .Layout.cs partial) only draws a mark when its timestamp falls inside the currently selected
+    // range, so a mark placed while viewing "今天" stays invisible after switching to "近一周" if the
+    // range boundary excludes it -- switching back brings it right back, nothing is lost.
+    private void AddMark()
+    {
+        if (this.marks.Count >= MaxMarks) this.marks.RemoveAt(0);
+        this.marks.Add(new SystemDayMark { TimestampLocal = DateTime.Now, Id = this.nextMarkId++ });
+        ResetAutoHideClock();
+        RenderLayeredWindow();
+    }
+
+    private sealed class SystemDayMark
+    {
+        internal DateTime TimestampLocal;
+        internal int Id;
     }
 
     private void ToggleSmoothing()
@@ -471,6 +497,7 @@ internal sealed partial class SystemDayBoardForm : LayeredWidgetFormBase
         base.OnMouseUp(e);
         ResetAutoHideClock();
         if (e.Button != MouseButtons.Left) return;
+        if (GetMarkActionBounds().Contains(e.Location)) { AddMark(); return; }
         if (GetCloseBounds().Contains(e.Location)) { HideBoard(); return; }
         if (GetSmoothingActionBounds().Contains(e.Location)) { ToggleSmoothing(); return; }
         if (GetRangeActionBounds().Contains(e.Location)) SelectNextRange();
