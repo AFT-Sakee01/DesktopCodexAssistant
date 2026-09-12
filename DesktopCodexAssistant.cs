@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -1529,122 +1529,20 @@ internal static class Program
         NativeMethods.AttachToParentConsole();
         try
         {
-            // Every line goes to the log as well as the console: this command is most useful when
-            // run the way the resident app itself is launched (detached through WMI), and such a
-            // process has no console to print to.
-            string geniexPath = Path.Combine(
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GenieX CLI"),
-                "geniex.exe");
-            ReportTranslatorStackLine("LocalApplicationData  = " +
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
-            ReportTranslatorStackLine("geniex.exe            = " + geniexPath +
-                " (visible=" + File.Exists(geniexPath).ToString() + ")");
-            ReportTranslatorStackLine("GenieX running        = " + TranslatorControlReader.IsGenieXRunning().ToString());
-            ReportTranslatorStackLine("sanitize proxy running= " + TranslatorControlReader.IsSanitizeProxyRunning().ToString());
-            ReportTranslatorStackLine("Live Captions running = " + TranslatorControlReader.IsLiveCaptionsRunning().ToString());
-            ReportTranslatorStackLine("translator running    = " + TranslatorControlReader.IsLiveCaptionsTranslatorRunning().ToString());
-            ReportTranslatorStackLine("overlay window open   = " + TranslatorOverlayController.IsOverlayOpen().ToString());
-
-            if (HasArg(args, "--diagnose-start"))
-            {
-                string detail;
-                bool started = TranslatorControlReader.TryEnsureStackAlive(out detail);
-                ReportTranslatorStackLine("TryEnsureStackAlive   = " + started.ToString() + " detail=[" + detail + "]");
-                Thread.Sleep(4000);
-                ReportTranslatorStackLine("after 4s: geniex=" + TranslatorControlReader.IsGenieXRunning().ToString() +
-                    " proxy=" + TranslatorControlReader.IsSanitizeProxyRunning().ToString() +
-                    " livecaptions=" + TranslatorControlReader.IsLiveCaptionsRunning().ToString() +
-                    " translator=" + TranslatorControlReader.IsLiveCaptionsTranslatorRunning().ToString());
-
-                // The overlay is the one part of the chain the translator itself never restores.
-                string overlayDetail;
-                bool overlayOpened = TranslatorOverlayController.TryEnsureOverlayOpen(out overlayDetail);
-                ReportTranslatorStackLine("overlay ensure        = " + overlayOpened.ToString() + " detail=[" + overlayDetail + "]");
-            }
-
-            return 0;
+            if (HasArg(args, "--diagnose-start")) { string detail; if (!CaptionBridgeClient.EnsureProcess(out detail)) { ReportTranslatorStackLine(detail); return 2; } }
+            BridgeSnapshot state = CaptionBridgeClient.Request(new BridgeRequest { command = "status" });
+            ReportTranslatorStackLine("DCA-Livetranslator connected=" + state.ok + " running=" + state.running + " geniex=" + state.geniex + " livecaptions=" + state.live_captions + " resolved=" + state.resolved + " mode=" + state.output_mode);
+            return state.ok ? 0 : 2;
         }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine(ex.ToString());
-            LogException(ex);
-            return 1;
-        }
+        catch (Exception ex) { ReportTranslatorStackLine("DCA-Livetranslator unavailable: " + ex.GetType().Name); return 2; }
     }
 
-    // Step 1 of replacing LiveCaptionsTranslator: verify NativeCaptionReader's UI Automation capture
-    // and sentence segmentation against real speech, entirely independent of any translation call.
-    // Starts Windows' own LiveCaptions.exe if it is not already running (reusing the same start path
-    // the Captions board's service chip uses), then polls at NativeCaptionReader's own tick rate and
-    // prints every sentence it decides is ready plus a periodic status line, so a person can watch it
-    // segment real, spoken sentences correctly (or not) before anything downstream depends on it.
+    // Capture diagnostics moved with capture ownership to the independent application.
     private static int RunNativeCaptionDiagnosisCommand(string[] args)
     {
         NativeMethods.AttachToParentConsole();
-        try
-        {
-            int durationSeconds;
-            if (!TryGetIntArg(args, "--duration", out durationSeconds))
-            {
-                durationSeconds = 20;
-            }
-
-            if (!TranslatorControlReader.IsLiveCaptionsRunning())
-            {
-                string startDetail;
-                bool started = TranslatorControlReader.TryStartMonitoredService(
-                    TranslatorControlReader.MonitoredServiceKind.LiveCaptions, out startDetail);
-                ReportTranslatorStackLine("Live Captions was not running; start attempt = " +
-                    started.ToString() + " detail=[" + startDetail + "]");
-                Thread.Sleep(1500);
-            }
-
-            ReportTranslatorStackLine("Polling NativeCaptionReader for " +
-                durationSeconds.ToString(CultureInfo.InvariantCulture) +
-                "s (Ctrl+C to stop early). Speak into the mic to see sentences segment.");
-
-            NativeCaptionReader reader = new NativeCaptionReader();
-            DateTime deadlineUtc = DateTime.UtcNow.AddSeconds(durationSeconds);
-            DateTime lastStatusUtc = DateTime.MinValue;
-            string lastPending = null;
-
-            while (DateTime.UtcNow < deadlineUtc)
-            {
-                DateTime nowUtc = DateTime.UtcNow;
-                reader.RefreshIfDue(nowUtc, false);
-
-                string readySentence;
-                while (reader.TryDequeueReady(out readySentence))
-                {
-                    ReportTranslatorStackLine("READY  : " + readySentence);
-                }
-
-                NativeCaptionSnapshot snapshot = reader.GetSnapshot();
-                if (!string.Equals(snapshot.PendingSentence, lastPending, StringComparison.Ordinal))
-                {
-                    lastPending = snapshot.PendingSentence;
-                    ReportTranslatorStackLine("pending: " + lastPending);
-                }
-
-                if ((nowUtc - lastStatusUtc).TotalSeconds >= 5)
-                {
-                    lastStatusUtc = nowUtc;
-                    ReportTranslatorStackLine("status : running=" + snapshot.LiveCaptionsRunning.ToString() +
-                        " resolved=" + snapshot.CaptionElementResolved.ToString());
-                }
-
-                Thread.Sleep(15);
-            }
-
-            ReportTranslatorStackLine("Done.");
-            return 0;
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine(ex.ToString());
-            LogException(ex);
-            return 1;
-        }
+        Console.WriteLine("Capture now belongs to DCA-Livetranslator. Run its --verify-live --seconds 120 diagnostic.");
+        return 0;
     }
 
     private static int RunCaptionOverlayRenderCommand(string[] args)

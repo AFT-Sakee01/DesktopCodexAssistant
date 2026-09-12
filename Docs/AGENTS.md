@@ -32,6 +32,7 @@
 | `Docs/NetworkMonitor-Architecture.md` | 架构 | 网络监控窗口 |
 | `Docs/PowerThermal-Architecture.md` | 架构 | 功耗温度窗口 |
 | `Docs/SystemDayBoard-Architecture.md` | 架构 | 系统日记看板、按日历史与峰值/热区关联数据契约 |
+| `Docs/Captions-Translator-Architecture.md` | 架构 | 独立字幕程序与 DCA 的职责、管道、显示与数据边界 |
 | `Docs/Hardware-Support.md` | 参考 | 目标硬件与设备家族差异 |
 | `Docs/Interface-And-Reuse-Resources.md` | 参考 | 可复用资源/助手清单（人读版；机器版是接口索引） |
 | `Docs/Guard-CLI.md` | 参考 | GUARD CLI 命令、退出码、JSON 字段与外部代理调用契约 |

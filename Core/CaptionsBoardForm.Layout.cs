@@ -172,7 +172,7 @@ internal sealed partial class CaptionsBoardForm
         }
     }
 
-    // Four compact service chips, left-aligned. A chip that is UP registers no hit target at all --
+    // Two dependency chips and an independent settings button, left-aligned. A chip that is UP registers no hit target at all --
     // clicking a healthy service must never be able to restart it by accident (GenieX in particular
     // costs ~10s of model reload).
     private void DrawServiceStatusRow(Graphics g, Rectangle bounds, Font labelFont, bool recordHitTargets)
@@ -182,9 +182,13 @@ internal sealed partial class CaptionsBoardForm
         int x = bounds.Left;
 
         x = DrawServiceChip(g, x, bounds, "GenieX", this.snapshot.GenieXRunning, CaptionsHitAction.GenieXStart, labelFont, busy, recordHitTargets) + gap;
-        x = DrawServiceChip(g, x, bounds, "代理", this.snapshot.SanitizeProxyRunning, CaptionsHitAction.SanitizeProxyStart, labelFont, busy, recordHitTargets) + gap;
         x = DrawServiceChip(g, x, bounds, "实时字幕", this.snapshot.LiveCaptionsRunning, CaptionsHitAction.LiveCaptionsStart, labelFont, busy, recordHitTargets) + gap;
-        DrawServiceChip(g, x, bounds, "翻译器", this.snapshot.IsRunning, CaptionsHitAction.TranslatorStart, labelFont, busy, recordHitTargets);
+        // Settings belong to the independent program; keep the DCA board a command client.
+        string label = "翻译设置";
+        int width = MeasureTextWidth(g, label, labelFont) + S(20);
+        Rectangle settingsBounds = new Rectangle(x, bounds.Top, width, bounds.Height);
+        DrawToolbarButton(g, settingsBounds, label, DesignTokens.Colors.TextMuted, labelFont, busy);
+        if (recordHitTargets && !busy) this.hitTargets.Add(new CaptionsHitTarget { Bounds = settingsBounds, Action = CaptionsHitAction.TranslatorSettings });
     }
 
     private int DrawServiceChip(
@@ -324,10 +328,7 @@ internal sealed partial class CaptionsBoardForm
             int width = i == options.Length - 1 ? Math.Max(1, row.Right - x) : segmentWidth;
             Rectangle bounds = new Rectangle(x, row.Top, width, row.Height);
             bool active = known && string.Equals(options[i].Tag, current, StringComparison.OrdinalIgnoreCase);
-            bool microsoftTranslated = string.Equals(
-                options[i].Tag,
-                TranslatorControlReader.CaptionLanguageMicrosoftChinese,
-                StringComparison.OrdinalIgnoreCase);
+            bool microsoftTranslated = false;
             DrawCaptionLanguageSegment(g, bounds, options[i], active, microsoftTranslated, font, busy, recordHitTargets);
             x += width + gap;
         }
@@ -449,7 +450,7 @@ internal sealed partial class CaptionsBoardForm
         x += groupGap;
 
         bool runningPending = busy && this.pendingAction == CaptionsHitAction.ToggleRunning;
-        string toggleLabel = runningPending ? "处理中…" : (this.snapshot.IsRunning ? "◼ 停止翻译" : "▶ 启动翻译");
+        string toggleLabel = runningPending ? "处理中…" : (this.snapshot.IsRunning ? "◼ 暂停翻译" : "▶ 启动翻译");
         // Success green reads as "click to start"; the board's own violet accent (never Danger red,
         // which is reserved for Close) reads as "click to stop" -- stopping is not an error state.
         Color toggleColor = this.snapshot.IsRunning
@@ -1232,9 +1233,8 @@ internal sealed partial class CaptionsBoardForm
                 CaptionsHitAction.ToggleRunning,
                 CaptionsHitAction.Close,
                 CaptionsHitAction.GenieXStart,
-                CaptionsHitAction.SanitizeProxyStart,
                 CaptionsHitAction.LiveCaptionsStart,
-                CaptionsHitAction.TranslatorStart,
+                CaptionsHitAction.TranslatorSettings,
                 CaptionsHitAction.CaptionLanguageSet,
                 CaptionsHitAction.ArticleExport,
                 CaptionsHitAction.ArticleClear,
@@ -1305,9 +1305,7 @@ internal sealed partial class CaptionsBoardForm
         CaptionsHitAction[] startActions =
         {
             CaptionsHitAction.GenieXStart,
-            CaptionsHitAction.SanitizeProxyStart,
             CaptionsHitAction.LiveCaptionsStart,
-            CaptionsHitAction.TranslatorStart
         };
 
         using (CaptionsBoardForm form = new CaptionsBoardForm(null, settings, delegate { return null; }))

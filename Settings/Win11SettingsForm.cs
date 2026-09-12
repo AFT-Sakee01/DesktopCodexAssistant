@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -462,7 +462,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             new string[] { "!Codex 额度计划", "CodexQuotaPlanEnabled", "CodexQuotaPlanWeeklyComparison", "CodexQuotaPlanWeeklyThresholdPercent",
                            "CodexQuotaPlanFiveHourComparison", "CodexQuotaPlanFiveHourThresholdPercent", "CodexQuotaPlanResumeConditionMode",
                            "CodexQuotaPlanAutoResumePausedGoals", "CodexQuotaPlanPauseGoalIds", "CodexQuotaPlanResumeGoalIds" },
-            new string[] { "!恢复与保护", "StartupIntroAnimationEnabled", "SeelenDockForegroundPulseEnabled", "WinDRecoveryPulseEnabled", "PowerResumeRestartEnabled", "TranslatorKeepAliveEnabled", "CodexAppKeepAliveEnabled", "ClaudeAppKeepAliveEnabled", "TranslatorOverlayAutoOpenEnabled", "LiveCaptionsAutoHideEnabled", "CaptionOverlayEnabled", "CaptionOverlayShowOriginal", "CaptionOverlayFontSize", "CaptionOverlayTopPercent", "CaptionOverlaySettledLines", "CaptionOverlayDisplayEnabled", "CaptionOverlayHoverAutoHideEnabled" },
+            new string[] { "!恢复与保护", "StartupIntroAnimationEnabled", "SeelenDockForegroundPulseEnabled", "WinDRecoveryPulseEnabled", "PowerResumeRestartEnabled", "TranslatorKeepAliveEnabled", "CodexAppKeepAliveEnabled", "ClaudeAppKeepAliveEnabled", "CaptionOverlayEnabled", "CaptionOverlayShowOriginal", "CaptionOverlayFontSize", "CaptionOverlayTopPercent", "CaptionOverlaySettledLines", "CaptionOverlayDisplayEnabled", "CaptionOverlayHoverAutoHideEnabled" },
             new string[] { "!调试", "ForceShowForegroundFpsEnabled" }
         });
 
@@ -3866,6 +3866,10 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
     private static Dictionary<string, string> CreateSettingsUiBindingExemptions()
     {
         Dictionary<string, string> exemptions = new Dictionary<string, string>(StringComparer.Ordinal);
+        AddSettingsUiBindingExemptions(exemptions, "retired external translator display flags retained only for INI compatibility; DCA-Livetranslator owns its own windows", new string[]
+        {
+            "TranslatorOverlayAutoOpenEnabled", "LiveCaptionsAutoHideEnabled"
+        });
         AddSettingsUiBindingExemptions(exemptions, "caption strip rectangle written by its own drag-to-place edit mode on the captions board; a number box for a rectangle the user drags would be a second, conflicting way to set the same thing", new string[]
         {
             "CaptionOverlayLeft", "CaptionOverlayTop", "CaptionOverlayWidth", "CaptionOverlayHeight"
@@ -4161,10 +4165,10 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "SeelenDockForegroundPulseEnabled", "Seelen Dock 自动拉前" },
         { "WinDRecoveryPulseEnabled", "Win+D 后延迟拉前" },
         { "PowerResumeRestartEnabled", "休眠唤醒后重启" },
-        { "TranslatorKeepAliveEnabled", "字幕翻译保活" },
+        { "TranslatorKeepAliveEnabled", "独立字幕程序保活" },
         { "TranslatorOverlayAutoOpenEnabled", "自动打开覆盖字幕" },
         { "LiveCaptionsAutoHideEnabled", "自动收起实时辅助字幕窗口" },
-        { "CaptionOverlayEnabled", "自绘字幕面板" },
+        { "CaptionOverlayEnabled", "DCA 字幕显示" },
         { "CaptionOverlayShowOriginal", "字幕面板显示原文" },
         { "CaptionOverlayFontSize", "字幕面板译文字号" },
         { "CaptionOverlayTopPercent", "字幕面板距顶百分比" },
@@ -4316,10 +4320,10 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "CodexPetZOrderProtectionEnabled", "开启后，非桌面模式的小窗口始终排在 Codex 桌面宠物和 SeelenUI 浮层下方；默认开启。" },
         { "VisibilityOverlapIgnoresOperationPanelEnabled", "仅在“遮挡时不可见”生效；开启后左下角操作面板及其展开区域不会因为被其他应用窗口覆盖而隐藏。" },
         { "ForceShowForegroundFpsEnabled", "调试用，强制显示前台 FPS 信息。" },
-        { "TranslatorKeepAliveEnabled", "每 30 秒检查 GenieX NPU 服务、清洗代理、Windows 实时辅助字幕和 LiveCaptionsTranslator，缺哪个补哪个。系统睡眠会一次性带走这几个进程，而只剩客户端活着时每句翻译都会失败，所以按整套拉起。也可在 GUARD 看板的程序守护区切换。" },
+        { "TranslatorKeepAliveEnabled", "每 30 秒检查 DCA-Livetranslator 是否可连接，缺失时恢复为待命；开始翻译仍由你主动操作。" },
         { "TranslatorOverlayAutoOpenEnabled", "本程序启动翻译器后，替你按一下它的覆盖字幕按钮，把那扇透明字幕窗开出来。翻译器自己不记这个状态：每次启动都是关着的，保活重启后也一样。只在本程序启动翻译器时触发，你自己关掉的覆盖窗不会被重新打开。" },
         { "LiveCaptionsAutoHideEnabled", "翻译器在运行时，把 Windows 自己那扇实时辅助字幕窗最小化收起，与翻译器启动时的处理完全一致。翻译器只在自己启动时收一次，它中途重启字幕宿主时就不收了，于是那条置顶字幕栏会横在你正在看的画面上。每扇窗口只收一次：你自己还原它之后不会再被收起。" },
-        { "CaptionOverlayEnabled", "由本程序自己绘制字幕条：从翻译器主窗口实时读取它正在显示的原文与译文，用本程序的排版画一条点击穿透的横幅。翻译器因此不需要任何可见窗口——它自己的覆盖窗只能靠点按钮打开、每次重启就没了，样式也只有 setting.json 里那几项。面板在翻译器没输出时完全不显示。" },
+        { "CaptionOverlayEnabled", "启用 DCA 字幕接收与显示。原文抓取和翻译由独立的 DCA-Livetranslator 负责；此处只读取本机字幕快照。" },
         { "CaptionOverlayShowOriginal", "在译文下方以更小字号、更低不透明度显示原文，供漏听某个词时对照。关掉则只留译文。" },
         { "CaptionOverlayFontSize", "译文行的字号（逻辑磅值，范围 12-48）。原文行按固定比例跟随，不单独设置——两个尺寸各自可调最容易调出原文压过译文的组合。" },
         { "CaptionOverlayTopPercent", "面板顶边位于工作区高度的百分之几（0-80）。存百分比而不是像素行，换分辨率或外接屏时位置不会跑掉。" },

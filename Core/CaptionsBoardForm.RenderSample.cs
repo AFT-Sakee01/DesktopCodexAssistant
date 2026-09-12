@@ -31,7 +31,6 @@ internal sealed partial class CaptionsBoardForm
         TranslatorControlSnapshot snapshot = TranslatorControlSnapshot.CreateEmpty();
         snapshot.IsRunning = true;
         snapshot.GenieXRunning = true;
-        snapshot.SanitizeProxyRunning = true;
         // Deliberately mixed so one render exercises both status-chip styles at once: three healthy
         // indicator chips plus one down chip carrying the accent border and its start hit target.
         snapshot.LiveCaptionsRunning = false;
@@ -43,7 +42,7 @@ internal sealed partial class CaptionsBoardForm
         snapshot.ContextAwareKnown = true;
         snapshot.ContextAware = true;
         snapshot.NumContextsKnown = true;
-        snapshot.NumContexts = 64;
+        snapshot.NumContexts = 20;
         snapshot.ModelNameKnown = true;
         snapshot.ModelName = "qualcomm/Qwen3-4B-Instruct-2507:W4A16";
         snapshot.ApiUrl = "http://127.0.0.1:18182/v1/chat/completions";
@@ -134,7 +133,6 @@ internal sealed partial class CaptionsBoardForm
         TranslatorControlSnapshot snapshot = CreateFixtureSnapshot();
         snapshot.IsRunning = false;
         snapshot.GenieXRunning = false;
-        snapshot.SanitizeProxyRunning = false;
         snapshot.LiveCaptionsRunning = false;
         return snapshot;
     }
@@ -148,7 +146,7 @@ internal sealed partial class CaptionsBoardForm
         if (clone.RecentHistory.Count != fixture.RecentHistory.Count ||
             clone.AvailableModels.Count != fixture.AvailableModels.Count ||
             !clone.ContextAware ||
-            clone.NumContexts != 64 ||
+            clone.NumContexts != 20 ||
             !string.Equals(clone.ModelName, "qualcomm/Qwen3-4B-Instruct-2507:W4A16", StringComparison.Ordinal) ||
             !clone.RecentHistory[0].IsError)
         {

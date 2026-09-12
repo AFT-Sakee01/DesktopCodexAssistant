@@ -1,13 +1,13 @@
 using System;
 
-// Cache-only projection of what LiveCaptionsTranslator is showing right now. Published by
+// Cache-only projection of independent DCA-Livetranslator caption state. Published by
 // TranslatorCaptionReader and consumed by CaptionOverlayForm; like every other reader snapshot in
 // this app it is cloned before it leaves the owner, so the UI never holds reader-owned state.
 internal sealed class TranslatorCaptionSnapshot
 {
     internal bool TranslatorRunning { get; set; }
 
-    // True once the two caption text blocks have been resolved at least once. Distinguishes "the
+    // True once the independent process has resolved the native caption source. Distinguishes "the
     // translator is up but has not said anything yet" from "we cannot read it", which the overlay
     // needs: the first is a blank screen on purpose, the second is a fault worth reporting.
     internal bool CaptionElementsResolved { get; set; }

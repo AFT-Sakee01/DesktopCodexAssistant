@@ -27,8 +27,15 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
     private const string BoardTitle = "CAPTIONS";
 
     private const int MaintenanceIntervalMs = 500;
-    private const int MinNumContexts = 0;
-    private const int MaxNumContexts = 128;
+    // Range matches the upstream LiveCaptionsTranslator MAX_CONTEXTS cap (Caption.cs, patched to 20
+    // in this deployment -- see Docs/Maintenance/CHANGELOG.jsonl for the 10->20 change and why):
+    // GetPreviousContexts(NumContexts) reads from a Queue<> whose real capacity is MAX_CONTEXTS, so
+    // any NumContexts value above that cap is a silent no-op (Take() just returns everything the
+    // capped queue holds). 22 leaves two clicks of headroom above the real 20-turn cap rather than
+    // landing exactly on it, so nudging past the cap is visibly harmless instead of looking like an
+    // off-by-one bug; 21 and 22 behave identically to 20.
+    private const int MinNumContexts = 2;
+    private const int MaxNumContexts = 22;
     private const int NumContextsStep = 4;
 
     private readonly OperationForm owner;
@@ -535,7 +542,6 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
         StringBuilder builder = new StringBuilder(256);
         builder.Append(this.snapshot.IsRunning ? '1' : '0');
         builder.Append(this.snapshot.GenieXRunning ? '1' : '0');
-        builder.Append(this.snapshot.SanitizeProxyRunning ? '1' : '0');
         builder.Append(this.snapshot.LiveCaptionsRunning ? '1' : '0');
         builder.Append(this.snapshot.RestartInProgress ? '1' : '0');
         builder.Append(this.operationRunning ? '1' : '0');
@@ -725,16 +731,19 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
                 RequestServiceStart(action, reader, TranslatorControlReader.MonitoredServiceKind.GenieX);
                 break;
 
-            case CaptionsHitAction.SanitizeProxyStart:
-                RequestServiceStart(action, reader, TranslatorControlReader.MonitoredServiceKind.SanitizeProxy);
-                break;
-
             case CaptionsHitAction.LiveCaptionsStart:
                 RequestServiceStart(action, reader, TranslatorControlReader.MonitoredServiceKind.LiveCaptions);
                 break;
 
             case CaptionsHitAction.LiveCaptionsCollapse:
                 CollapseLiveCaptionsWindow();
+                break;
+
+            case CaptionsHitAction.TranslatorSettings:
+                this.operationRunning = true;
+                this.pendingAction = action;
+                RenderLayeredWindow();
+                Task.Run((Action)delegate { string detail; bool ok = TranslatorControlReader.TryOpenSettings(out detail); CompleteAsyncOperation(reader, ok, detail); });
                 break;
 
             case CaptionsHitAction.CaptionLanguageSet:
@@ -870,13 +879,7 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
             try
             {
                 success = reader.TryToggleTranslatorRunning(start, out detail);
-                if (success && start && this.CurrentSettings != null && this.CurrentSettings.TranslatorOverlayAutoOpenEnabled)
-                {
-                    // Same rule as the keep-alive guard: only when this app started the translator.
-                    string overlayDetail;
-                    TranslatorOverlayController.TryEnsureOverlayOpen(out overlayDetail);
-                    Program.LogInfo("Translator overlay auto-open: " + overlayDetail);
-                }
+
             }
             catch (Exception ex)
             {
@@ -943,9 +946,9 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
         // Status-strip start actions. Each is registered only while its own service is down, so a
         // chip that already shows green is inert rather than a restart trap.
         GenieXStart,
-        SanitizeProxyStart,
         LiveCaptionsStart,
         TranslatorStart,
+        TranslatorSettings,
         CaptionLanguageSet,
         // Article controls. None of these reaches the translator: they page the transcript, write
         // it out, empty it, or change one of this app's own settings.

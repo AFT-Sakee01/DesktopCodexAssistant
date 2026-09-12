@@ -151,3 +151,5 @@ DesktopCodexAssistant.exe --guard power saver off
 当前可见拓扑以本页的“11 + 7 + Operation + Settings”为准；隐藏宿主与 headless owners 只提供协调和数据。Dock 启动器、Launchpad、顶栏与 Direct2D 工程不属于本产品范围。
 
 历史设计快照（superseded，仅供追溯，不作为当前实现依据）：[旧数据源与缓存说明](Docs/Fable5-Data-Sources-And-Caching-Technical.md)、[旧多悬浮窗渲染规程](Docs/Fable5-Frontend-Rendering-Technical.md)、[旧 EvenRow 表盘说明](Docs/Claude-EvenRow-DialCard-Technical.md)。
+
+字幕翻译由独立的 **DCA-Livetranslator** 提供，DCA 负责显示和控制。使用方式与数据边界见 [字幕架构](Docs/Captions-Translator-Architecture.md)。

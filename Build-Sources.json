@@ -1,4 +1,4 @@
-﻿{
+{
   "schema_version": 1,
   "sources": [
     "DesktopCodexAssistant.cs",
@@ -67,8 +67,6 @@
     "Core/MetricTileForm.cs",
     "Core/MetricTileForm.RenderSample.cs",
     "Core/MetricTileModel.cs",
-    "Core/NativeCaptionReader.cs",
-    "Core/NativeCaptionSnapshot.cs",
     "Core/NetworkCheckHistoryLogger.cs",
     "Core/NetworkMonitorForm.cs",
     "Core/NetworkMonitorForm.Dock.cs",
@@ -113,7 +111,6 @@
     "Core/ProgramKeepAliveGuard.cs",
     "Core/SoftwareRuntimePresence.cs",
     "Core/TranslatorControlReader.cs",
-    "Core/TranslatorOverlayController.cs",
     "Core/TranslatorControlSnapshot.cs",
     "Core/SpecBoardForm.cs",
     "Core/SpecBoardLedgerStore.cs",
@@ -149,6 +146,8 @@
     "Settings/SettingsFluentResources.cs",
     "Settings/SpecBoardManagerForm.cs",
     "Settings/WidgetSettings.cs",
-    "Settings/Win11SettingsForm.cs"
+    "Settings/Win11SettingsForm.cs",
+    "Core/BridgeProtocol.cs",
+    "Core/CaptionBridgeClient.cs"
   ]
 }

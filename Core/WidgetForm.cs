@@ -29,7 +29,6 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
     // looking at: a topmost caption bar sitting across the video. The work behind it is one
     // EnumWindows pass and, at most, one ShowWindow -- cheap enough to ask this often, and only
     // ever acted on once per caption-host instance.
-    private const int LiveCaptionsTidyIntervalSeconds = 5;
     private const int SeelenDockPulseFallbackIntervalMs = 30 * 60 * 1000;
     private const int WinDRecoveryDelayMs = 2000;
     private const int PowerResumeRestartGuardSeconds = 30;
@@ -125,8 +124,6 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
     // stacking further passes behind it while it is still running.
     private DateTime lastTranslatorKeepAliveUtc;
     private bool translatorKeepAliveRunning;
-    private DateTime lastLiveCaptionsTidyUtc;
-    private bool liveCaptionsTidyRunning;
     private readonly TranslatorCaptionReader captionReader = new TranslatorCaptionReader();
     private CaptionOverlayForm captionOverlay;
     // The caption strip is the one surface whose usefulness is measured in fractions of a second,
@@ -139,7 +136,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
     // second until resume.
     private bool captionDisplaySuspended;
     // Interlocked, not a plain bool: at four polls a second the UI thread and the pool thread race
-    // for this often enough to matter, and losing the race means two overlapping UIA reads.
+    // for this often enough to matter, and losing the race means two overlapping pipe reads.
     private int captionPollRunning;
     private readonly Dictionary<int, string> registeredGlobalHotkeys = new Dictionary<int, string>();
     private readonly Dictionary<string, string> globalHotkeyRegistrationFailures =
@@ -1318,7 +1315,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         }
 
         SetMetricTileDisplaySuspended(true);
-        // Nothing can read the strip with the display off, so stop paying for the UIA reads too.
+        // Nothing can read the strip with the display off, so stop paying for the pipe reads too.
         this.captionDisplaySuspended = true;
         this.captionTimer.Stop();
         if (this.captionOverlay != null && !this.captionOverlay.IsDisposed)
@@ -1700,8 +1697,6 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
 
             UiHangWatchdog.MarkUiCheckpoint("widget.main_tick:program_keep_alive");
             MaintainProgramKeepAlive();
-            UiHangWatchdog.MarkUiCheckpoint("widget.main_tick:live_captions_tidy");
-            MaintainLiveCaptionsWindow();
             UiHangWatchdog.MarkUiCheckpoint("widget.main_tick:caption_overlay");
             MaintainCaptionOverlay();
 
@@ -2250,20 +2245,6 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
                     string detail;
                     bool translatorStarted;
                     bool started = TranslatorControlReader.TryEnsureStackAlive(out detail, out translatorStarted);
-                    // Our own strip supersedes the translator's overlay: opening theirs too would
-                    // stack two caption windows saying the same thing.
-                    if (translatorStarted &&
-                        this.CurrentSettings.TranslatorOverlayAutoOpenEnabled &&
-                        !this.CurrentSettings.CaptionOverlayEnabled)
-                    {
-                        // The guard just put the translator back; without this the transparent caption
-                        // window -- the part the user actually watches -- is the one piece of the chain
-                        // that does not come back, because the translator has no setting for it.
-                        string overlayDetail;
-                        TranslatorOverlayController.TryEnsureOverlayOpen(out overlayDetail);
-                        Program.LogInfo("Translator overlay auto-open: " + overlayDetail);
-                    }
-
                     if (!string.IsNullOrEmpty(detail))
                     {
                         // Log every repair attempt, success or failure. The toast is gated on the
@@ -2338,7 +2319,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         KickCaptionPoll();
     }
 
-    // The UIA read crosses a process boundary and can block, so it never runs on the UI thread.
+    // The local pipe read crosses a process boundary and can block, so it never runs on the UI thread.
     // Single-flight: a read still in progress means the next tick has nothing useful to add.
     private void KickCaptionPoll()
     {
@@ -2347,6 +2328,12 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
             return;
         }
 
+        // Only a live UI tick grants display readiness. A paused/frozen UI cannot renew the
+        // translator's short lease; automatic mode then returns to its independent strip.
+        this.captionReader.SendDisplayHeartbeat = true;
+        this.captionReader.CanDisplay = !this.captionDisplaySuspended && this.CurrentSettings != null &&
+            this.CurrentSettings.CaptionOverlayEnabled && this.CurrentSettings.CaptionOverlayDisplayEnabled &&
+            this.captionOverlay != null && !this.captionOverlay.IsDisposed;
         ThreadPool.QueueUserWorkItem(delegate
         {
             try
@@ -2461,66 +2448,6 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         }
 
         return this.captionOverlay;
-    }
-
-    // Keeps the Live Captions host minimised while the translator drives it. No timer of its own:
-    // it self-gates on the existing main control tick, the same way MaintainProgramKeepAlive does,
-    // and hands the actual window work to a background thread because it enumerates processes.
-    private void MaintainLiveCaptionsWindow()
-    {
-        if (this.CurrentSettings == null ||
-            !this.CurrentSettings.LiveCaptionsAutoHideEnabled ||
-            this.liveCaptionsTidyRunning)
-        {
-            return;
-        }
-
-        DateTime nowUtc = DateTime.UtcNow;
-        if (this.lastLiveCaptionsTidyUtc != DateTime.MinValue &&
-            (nowUtc - this.lastLiveCaptionsTidyUtc).TotalSeconds < LiveCaptionsTidyIntervalSeconds)
-        {
-            return;
-        }
-
-        this.lastLiveCaptionsTidyUtc = nowUtc;
-        this.liveCaptionsTidyRunning = true;
-        bool captionOverlayOwnsDisplay = this.CurrentSettings.CaptionOverlayEnabled;
-        ThreadPool.QueueUserWorkItem(delegate
-        {
-            try
-            {
-                string detail;
-                if (LiveCaptionsWindowTidy.TryHideNewCaptionWindow(out detail))
-                {
-                    Program.LogInfo("Live captions window: " + detail);
-                }
-
-                // Only when this app is drawing the captions itself. Without our own strip the
-                // translator's window is the only place the captions exist, and minimising it
-                // would hide the very thing the user is watching.
-                if (captionOverlayOwnsDisplay &&
-                    LiveCaptionsWindowTidy.TryHideTranslatorMainWindow(out detail))
-                {
-                    Program.LogInfo("Translator window: " + detail);
-                }
-
-                // And close the overlay the translator may already have open -- two strips saying
-                // the same sentence is worse than either on its own.
-                if (captionOverlayOwnsDisplay &&
-                    TranslatorOverlayController.TryEnsureOverlayClosed(out detail))
-                {
-                    Program.LogInfo("Translator overlay: " + detail);
-                }
-            }
-            catch (Exception ex)
-            {
-                Program.LogException(ex);
-            }
-            finally
-            {
-                this.liveCaptionsTidyRunning = false;
-            }
-        });
     }
 
     private void EnsureKeepAliveTarget(ProgramKeepAliveGuard.KeepAliveTarget target, bool announce)

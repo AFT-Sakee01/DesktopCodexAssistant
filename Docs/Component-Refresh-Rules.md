@@ -1,6 +1,6 @@
 # 组件刷新规则
 
-适用版本：2.0.0.78
+适用版本：2.0.0.89
 
 本文是全项目刷新间隔、timer 所有权、手动刷新、网络事件、单飞、冷却和暂停恢复策略的唯一事实源。
 
@@ -267,20 +267,16 @@ DNS 检测：
 
 ### 8.6 字幕
 
-- `TranslatorControlReader`（`Core/TranslatorControlReader.cs`）是 `WidgetForm` 直接构造并调用 `StartHeadlessDataOwner()`/`StopHeadlessDataOwner()` 的第三个 headless data owner，与 §4/§5 的 Codex/Power owner 同一套生命周期契约；但它不是 `Form`，没有 HWND，不接收 Windows 消息，因此不做 `InvokeRequired`/`Invoke` 编排——所有调用固定发生在 UI 线程。
-- 轮询固定 `RefreshIntervalMs = 2000`（不随 `PerformanceMode` 变化），由 `CaptionsBoardForm` 自己的 500 ms maintenance tick 在每次 tick 调用 `RefreshIfDue(now, force:false)` 驱动；`RefreshIfDue` 内部按 `nextRefreshUtc` 自门控，实际每 2000 ms 才真正做一次 I/O，与 `RefreshSeelenUiStatus`（§7，`SeelenStatusRefreshIntervalMs = 2000`）同一节流写法。board 隐藏时其 maintenance tick 停止，`RefreshIfDue` 因此完全不被调用——不常驻轮询外部文件或进程。
-- 每次到期刷新读取四项：`setting.json`（`ContextAware`/`NumContexts`/`Configs.OpenAI[ConfigIndices.OpenAI].ModelName`/`ApiUrl`）、`translation_history.db` 最近 8 行（经 `Core/MinimalSqliteReader.cs`）、四个外部进程的存在性（`LiveCaptionsTranslator.exe`、`geniex.exe`、Windows 自带 `LiveCaptions.exe` 按进程名；sanitize-proxy 的 `node.exe` 按 `Win32_Process.CommandLine` 含 `sanitize-proxy.js` 过滤），以及注册表值 `HKCU\Software\Microsoft\LiveCaptions\UI\CaptionLanguage`（`TranslatorControlReader.ReadCaptionLanguage`，键或值缺失时快照保持 `CaptionLanguageKnown = false`，不假定默认值）。`GetSnapshot()` 只读缓存 clone，board 绘制路径不做任何 I/O。
-- 服务状态条的四个芯片（GenieX / 代理 / 实时字幕 / 翻译器）只反映上一轮快照，本身不做探测；只有处于停止态的芯片才注册点击目标，运行中的芯片完全不可点（GenieX 重载模型约 10 秒，误点代价过高）。点击启动走 `TranslatorControlReader.TryStartMonitoredService`（GenieX = `%LOCALAPPDATA%\GenieX CLI\geniex.exe serve`；代理 = `node "<translator root>\sanitize-proxy.js"`，两者均隐藏窗口并经 `cmd.exe /s /c` 把 stdout/stderr 重定向到 `<translator root>\logs\*.out.log`/`*.err.log`；实时字幕 = `%SystemRoot%\System32\LiveCaptions.exe` 无参数），翻译器芯片复用既有的 `TryToggleTranslatorRunning(start: true)`，不新增第二条启动路径。启动返回值只代表"已发起"，服务是否真的起来由下一轮 2000 ms 刷新判定。
-- 全部交互控件（上下文感知开关、轮数步进、模型并列按钮、启动/停止按钮、四个服务芯片、字幕源芯片）走同一条异步链路：点击先同步置位 `operationRunning`/`pendingAction` 并立即重绘一次显示"…"过渡态，再用 `Task.Run` 在后台线程调用 `TranslatorControlReader` 的写入/启动方法，完成后通过 `BeginInvoke` 编组回 UI 线程清状态、刷新缓存快照并重绘；写入期间新点击一律忽略，不排队第二个写入。
-- 设置写入（`TryApplySettingChange`）只改写目标字段，其余字段（`ApiKey`、`Temperature`、`Prompt` 等）原样回写；写入成功后若 `LiveCaptionsTranslator.exe` 正在运行则 kill + 以其自身目录为 WorkingDirectory 重新启动（该外部应用只在启动时读一次配置）；未运行则只保存，不主动拉起。
-- 字幕源写入（`TryApplyCaptionLanguage`）是本 board 唯一的 HKCU 写入，只在用户点击字幕源芯片时发生，绝不由刷新触发。目标值由纯函数 `ResolveToggledCaptionLanguage` 决定：`en-US` ↔ `zh-CN`，未知/异常值一律解析为 `en-US`（原文英文才能让本地模型真正做 EN→ZH 翻译）。执行顺序固定为：先按点击瞬间采样的"翻译器是否在运行"决定路径 → 写注册表 → 若翻译器当时未运行则到此为止（不拉起任何进程）→ 否则 kill `LiveCaptions.exe`、kill `LiveCaptionsTranslator.exe`、等待 `ProcessRestartGraceMs` 后以其自身目录为 WorkingDirectory 重启翻译器（翻译器启动时会自行重新拉起 Live Captions）。
-- 文章区（2.0.0.72 起取代「最近字幕」列表）不参与上面这条 2000 ms 刷新链路：它画的是 `CaptionTranscript`，由 `TranslatorCaptionReader` 在闩住一句时写入，与 `translation_history.db` 无关。绘制路径不做 I/O，也不做换行以外的计算。
-- 换行结果按 `(CaptionTranscript.Revision, 文本宽度, LayerScale)` 缓存在 board 内，只有文章真的变了（或宽度/缩放变了）才重新换行；并且只换最新 `ArticleViewEntryLimit = 240` 句。整篇重新换行比整块看板其余部分加起来还贵，而看板每 500 ms 就重绘一次。
-- 文章工具条必须在文章之后绘制：页码与两个翻页按钮的可用性都来自只有文章绘制过程才能做的实测（每半区能放几行、总共几页），先画工具条会让它永远落后一帧。
-- 文章的全部控件（翻页、编辑、重置、导出、清除、句数）在 `ExecuteAction` 的 `operationRunning` 闸门与 reader 解析之前处理：它们不写 `setting.json`、不碰任何外部进程，没有理由在翻译器重启期间被挡住。「清除」需要两次点击（第一次上膛 6 秒），「句数」与编辑模式的位置保存走 `WidgetSettings.Load/Save`，由 `WidgetForm` 的设置文件监视器广播回其它表面。
-- 字幕条编辑模式期间 `CaptionOverlayForm.ApplyGeometry` 直接返回：主控制 tick 仍在按 250 ms 喂快照，若它继续把矩形算回去就会与用户的拖动打架。编辑模式下面板即使没有任何字幕也保持可见（否则说话人一停就没得拖了），退出编辑模式后才恢复「没有文字就不显示」以及按已保存矩形（或自动带位）重新布局。
-- 最近一次翻译失败的 toast 通知复用 `Core/ServiceAlertDebouncer.cs` 的 10 s 稳定窗口（`checking` 立即、新错误 10 s 稳定后触发、恢复立即清除），只在稳定态从"无失败"翻转为"有失败"的上升沿调用一次 `WidgetForm.ShowWindowsNotification`；看板内的失败提示条本身不防抖，直接反映 `translation_history.db` 最新一行是否以 `[ERROR]` 开头。
-- board 隐藏、全屏或显示挂起时停止展示刷新；`TranslatorControlReader` 自身在 `WidgetForm` 退出前才 `StopHeadlessDataOwner()` + `Dispose()`。
+- `DCA-Livetranslator` 独立负责原文抓取、GenieX 请求、上下文和字幕定稿；DCA 不读取外部字幕窗口、setting.json 或 SQLite。接口与职责见 `Captions-Translator-Architecture.md`。
+- `TranslatorCaptionReader.RefreshIntervalMs = 250`：既有 `WidgetForm` 字幕时钟触发后台单飞命名管道接收。UI 线程只调用 `GetSnapshot()` 和绘制；离线时停止快时钟，由主控制 tick 发现重连。显示挂起停止快时钟，恢复后重新读取。
+- 每次 UI 发起字幕接收前填写显示就绪状态。自动模式的 2 秒租约由独立程序维护；DCA 显示关闭、挂起、退出或不再续约时，独立字幕恢复。诊断与看板 status 请求不续约，不能抢占显示。
+- `TranslatorControlReader` 仍由 `WidgetForm` 显式启动和停止；看板 500 ms tick 调用其 2 秒门控刷新。刷新立即返回，只在后台查询状态；快照投影和绘制不做 I/O。
+- 控制命令经看板原有异步 operationRunning 闸门发送；模型、上下文和源语言由独立程序保存。DCA 设置里旧覆盖窗开关仅兼容保留，不再显示或执行。
+- `TranslatorKeepAliveEnabled` 沿用主 tick 的 30 秒单飞检查，只确保独立程序可连接。恢复后待命，不自行开始翻译，不操作 GenieX 或 Windows 字幕进程。
+- 字幕历史以独立程序 session/seq 分页接收。DCA 断连保留游标和内存文章，重连不重复追加；新 session 从新游标开始。用户清除 DCA 文章不重置游标。原文/译文不写运行日志。
+- 文章换行按 `(CaptionTranscript.Revision, 文本宽度, LayerScale)` 缓存，最多绘制最新 240 句；分页按钮依赖本轮实际绘制的页数。文章工具条在文章之后绘制。
+- 显示/编辑/导出/清除仍由 DCA 原有文章与字幕条组件负责。隐藏字幕条不清空文章；布局编辑期间不覆盖用户拖动的几何。
+- 翻译失败由独立程序状态投影为错误条；通知沿用 `ServiceAlertDebouncer` 的 10 秒稳定窗口，恢复时立即清除。
 
 ## 9. Settings 与布局编辑
 
