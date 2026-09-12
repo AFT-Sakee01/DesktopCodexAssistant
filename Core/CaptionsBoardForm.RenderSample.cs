@@ -42,7 +42,7 @@ internal sealed partial class CaptionsBoardForm
         snapshot.ContextAwareKnown = true;
         snapshot.ContextAware = true;
         snapshot.NumContextsKnown = true;
-        snapshot.NumContexts = 20;
+        snapshot.NumContexts = 64;
         snapshot.ModelNameKnown = true;
         snapshot.ModelName = "qualcomm/Qwen3-4B-Instruct-2507:W4A16";
         snapshot.ApiUrl = "http://127.0.0.1:18182/v1/chat/completions";
@@ -146,11 +146,22 @@ internal sealed partial class CaptionsBoardForm
         if (clone.RecentHistory.Count != fixture.RecentHistory.Count ||
             clone.AvailableModels.Count != fixture.AvailableModels.Count ||
             !clone.ContextAware ||
-            clone.NumContexts != 20 ||
+            clone.NumContexts != 64 ||
             !string.Equals(clone.ModelName, "qualcomm/Qwen3-4B-Instruct-2507:W4A16", StringComparison.Ordinal) ||
             !clone.RecentHistory[0].IsError)
         {
             throw new InvalidOperationException("Captions board snapshot clone self-test failed.");
+        }
+
+        // Offline (bridge unreachable / old third-party translator's real 20-turn cap) vs online
+        // (DCA-Livetranslator, verified real ceiling 128 -- see CaptionsBoardForm.cs) must clamp to
+        // genuinely different ranges, not just cosmetically different ones.
+        if (CaptionsBoardForm.ClampNumContexts(999, false) != 22 ||
+            CaptionsBoardForm.ClampNumContexts(0, false) != 2 ||
+            CaptionsBoardForm.ClampNumContexts(999, true) != 128 ||
+            CaptionsBoardForm.ClampNumContexts(0, true) != 2)
+        {
+            throw new InvalidOperationException("Captions board NumContexts clamp self-test failed.");
         }
 
         WidgetSettings settings = WidgetSettings.CreateDefaults();

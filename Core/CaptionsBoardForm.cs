@@ -27,15 +27,23 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
     private const string BoardTitle = "CAPTIONS";
 
     private const int MaintenanceIntervalMs = 500;
-    // Range matches the upstream LiveCaptionsTranslator MAX_CONTEXTS cap (Caption.cs, patched to 20
-    // in this deployment -- see Docs/Maintenance/CHANGELOG.jsonl for the 10->20 change and why):
-    // GetPreviousContexts(NumContexts) reads from a Queue<> whose real capacity is MAX_CONTEXTS, so
-    // any NumContexts value above that cap is a silent no-op (Take() just returns everything the
-    // capped queue holds). 22 leaves two clicks of headroom above the real 20-turn cap rather than
-    // landing exactly on it, so nudging past the cap is visibly harmless instead of looking like an
-    // off-by-one bug; 21 and 22 behave identically to 20.
-    private const int MinNumContexts = 2;
-    private const int MaxNumContexts = 22;
+    // Two ranges, chosen by whether the bridge is actually connected to DCA-Livetranslator
+    // (this.snapshot.NumContextsKnown -- TranslatorControlReader.Project only sets it true once a
+    // real bridge response comes back, see Core/TranslatorControlReader.cs). The two backends have
+    // genuinely different real ceilings, not just different UI preferences:
+    //  - Offline/unreachable (bridge down, or the old third-party LiveCaptionsTranslator.exe path):
+    //    that translator's own Caption.cs hard-caps its context queue at 10 (later patched to 20 in
+    //    this deployment's clone) regardless of the configured value, so anything past the real cap
+    //    is a silent no-op. 22 leaves two clicks of headroom above 20 rather than landing exactly on
+    //    it, so nudging past the cap reads as harmless rather than an off-by-one bug.
+    //  - Connected to DCA-Livetranslator: TranslationEngine.cs actually slices the real history by
+    //    ContextPairs (`entries.Skip(entries.Count - config.ContextPairs)`), no hidden queue cap --
+    //    AppSettings.Normalize()'s own Math.Min(128, ContextPairs) is the only real ceiling, so 128
+    //    here is a verified true limit, not a guess.
+    private const int OfflineMinNumContexts = 2;
+    private const int OfflineMaxNumContexts = 22;
+    private const int OnlineMinNumContexts = 2;
+    private const int OnlineMaxNumContexts = 128;
     private const int NumContextsStep = 4;
 
     private readonly OperationForm owner;
@@ -684,7 +692,7 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
                     reader,
                     TranslatorControlReader.SettingChangeKind.NumContexts,
                     false,
-                    ClampNumContexts(this.snapshot.NumContexts - NumContextsStep),
+                    ClampNumContexts(this.snapshot.NumContexts - NumContextsStep, this.snapshot.NumContextsKnown),
                     null);
                 break;
 
@@ -694,7 +702,7 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
                     reader,
                     TranslatorControlReader.SettingChangeKind.NumContexts,
                     false,
-                    ClampNumContexts(this.snapshot.NumContexts + NumContextsStep),
+                    ClampNumContexts(this.snapshot.NumContexts + NumContextsStep, this.snapshot.NumContextsKnown),
                     null);
                 break;
 
@@ -761,9 +769,11 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
         }
     }
 
-    private static int ClampNumContexts(int value)
+    private static int ClampNumContexts(int value, bool bridgeConnected)
     {
-        return Math.Max(MinNumContexts, Math.Min(MaxNumContexts, value));
+        int min = bridgeConnected ? OnlineMinNumContexts : OfflineMinNumContexts;
+        int max = bridgeConnected ? OnlineMaxNumContexts : OfflineMaxNumContexts;
+        return Math.Max(min, Math.Min(max, value));
     }
 
     // Async apply, mirroring OperationForm.RequestBatteryCareFromGuardBoard's shape: the actual

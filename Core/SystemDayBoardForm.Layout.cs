@@ -44,6 +44,10 @@ internal sealed partial class SystemDayBoardForm
         Font labelFont = this.fontCache.GetUi(S(StripLabelFontPixels), FontStyle.Regular);
         Font valueFont = this.fontCache.GetMono(S(StripValueFontPixels), FontStyle.Bold);
         Font axisFont = this.fontCache.GetMono(S(AxisFontPixels), FontStyle.Regular);
+        // Matches the font size GuardBoardForm/ResetSpeedBoardForm use for their own footer action
+        // buttons -- see the comment on GetRangeActionBounds for why the row height this produces is
+        // hardcoded there instead of measured live.
+        Font footerFont = this.fontCache.GetUi(S(8.4f), FontStyle.Regular);
 
         int pad = S(11);
         int contentWidth = Math.Max(1, this.Width - pad * 2);
@@ -55,7 +59,7 @@ internal sealed partial class SystemDayBoardForm
         DrawSharedPlot(g, plot, axisFont);
         DrawStateRibbon(g, new Rectangle(plot.Left, plot.Bottom + S(4), plot.Width, S(9)));
         DrawTimeLabels(g, plot, new Rectangle(plot.Left, plot.Bottom + S(16), plot.Width, S(14)), axisFont);
-        DrawFooter(g, new Rectangle(pad, this.Height - S(37), contentWidth, S(24)), labelFont, axisFont);
+        DrawFooter(g, new Rectangle(S(10), this.Height - S(10) - S(16), this.Width - S(10) * 2, S(16)), footerFont, axisFont);
         EdgeDockTabForm.DrawBoardAccentBorder(g, this.Size, EdgeDockTabRole.SystemDay, this.LayerScale);
     }
 
@@ -783,9 +787,16 @@ internal sealed partial class SystemDayBoardForm
         return new Rectangle(smoothingAction.Right + S(4), smoothingAction.Top, S(42), smoothingAction.Height);
     }
 
+    // Bottom-left origin and height deliberately match the other seven boards' shared footer rule
+    // (bottom-left, MeasureLineHeight(smallFont@S(8.4f), S(5)) == S(16) at this board's own default
+    // scale -- verified against GuardBoardForm.DrawFooter's measured height before hardcoding it
+    // here) rather than this board's own S(8.2f) labelFont/S(24) row it used before. It stays a fixed
+    // literal rather than a live measurement because GetRangeActionBounds/GetSmoothingActionBounds/
+    // GetCloseBounds are also called from OnMouseUp (Core/SystemDayBoardForm.cs), which has no
+    // Graphics to measure with.
     private Rectangle GetRangeActionBounds()
     {
-        return new Rectangle(S(11), this.Height - S(37), S(76), S(24));
+        return new Rectangle(S(10), this.Height - S(10) - S(16), S(76), S(16));
     }
 
     private void DrawFooterAction(Graphics g, Rectangle bounds, string text, Color semanticColor, Font font)

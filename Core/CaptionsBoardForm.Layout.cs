@@ -8,9 +8,13 @@ using System.Windows.Forms;
 
 // Board content finalized across design-review rounds (see this board's originating brief): header
 // (title + running dot + time-since-last-success), a divider, a single-row toolbar (context-aware
-// toggle, rounds stepper, model chip, separator, start/stop, close, attribution), a failure alert
-// strip that takes zero height when there is no recent failure, an article toolbar, and the article
-// itself -- translation on top, source language below -- filling whatever height is left.
+// toggle, rounds stepper, model chip), a caption-source row, a failure alert strip that takes zero
+// height when there is no recent failure, an article toolbar, the article itself -- translation on
+// top, source language below -- filling whatever height is left, and a bottom cluster pinned to the
+// board's bottom edge: the GenieX/Live-Captions/settings row directly above a primary-action (start/
+// stop) + Close row. That bottom row's geometry deliberately matches the other seven boards' shared
+// footer rule (bottom-left, MeasureLineHeight(smallFont, S(5)) height) -- see the comment at its
+// DrawBoard call site -- rather than this board's own S(8.5f) toolbar font/height.
 //
 // The article replaced a list of recent rows from the translator's own history database. That list
 // showed the same sentences this app already renders on its caption strip, in a worse form: the DB
@@ -24,8 +28,6 @@ using System.Windows.Forms;
 // file's DrawToggle/DrawStepper/toolbar-button shapes copy.
 internal sealed partial class CaptionsBoardForm
 {
-    private const string AttributionText = "GenieX · NPU";
-
     // Width of the two square paging buttons. Glyph-only because the article toolbar has to carry
     // eight controls plus a stepper at the narrowest board width this layout supports.
     private const int PageButtonLogicalWidth = 22;
@@ -77,13 +79,6 @@ internal sealed partial class CaptionsBoardForm
         DrawDivider(g, content.Left, y, content.Width);
         y += S(10);
 
-        // Service status strip: the four processes that all have to be up for a translation to
-        // succeed. It sits above the toolbar because it answers "can this work at all right now",
-        // which has to be readable before any of the settings controls below it mean anything.
-        int statusRowHeight = S(24);
-        Rectangle statusRow = new Rectangle(content.Left, y, content.Width, statusRowHeight);
-        y = statusRow.Bottom + S(11);
-
         int toolbarHeight = S(25);
         Rectangle toolbar = new Rectangle(content.Left, y, content.Width, toolbarHeight);
         y = toolbar.Bottom + S(9);
@@ -112,10 +107,29 @@ internal sealed partial class CaptionsBoardForm
         Rectangle articleToolbar = new Rectangle(content.Left, y, content.Width, articleToolbarHeight);
         y = articleToolbar.Bottom + S(6);
 
-        Rectangle articleArea = new Rectangle(content.Left, y, content.Width, Math.Max(1, content.Bottom - y));
+        // Bottom action cluster, pinned to the board's own bottom-right corner using the SAME left
+        // origin/bottom inset as GuardBoardForm/ResetSpeedBoardForm's footers (S(10), not this
+        // board's own S(14) content pad) -- this is what brings the primary action (start/stop) and
+        // Close into the exact same bottom-left position and size the other seven boards use for
+        // theirs (see Docs/Performance-And-Window-Runtime.md section 6), verified pixel-identical
+        // against GuardBoardForm's rendered footer before landing on these numbers. footerFont /
+        // actionRowHeight likewise use the exact same MeasureLineHeight(smallFont, S(5)) formula
+        // those boards apply, not this board's own S(8.5f) bodyFont. The service/settings row that
+        // used to sit right under the header moves to sit directly above this action row instead:
+        // "can this work at all" only matters once the user is already looking at the controls that
+        // start or stop it. This intentionally creates a small seam against the rest of this board's
+        // own S(14)-padded content above it -- a uniform bottom-left anchor across all seven boards
+        // is the more visible inconsistency to fix.
+        int footerPad = S(10);
+        Font footerFont = this.fontCache.GetUi(S(8.4f), FontStyle.Regular);
+        int actionRowHeight = MeasureLineHeight(g, footerFont, S(5));
+        Rectangle actionRow = new Rectangle(footerPad, this.Height - footerPad - actionRowHeight, this.Width - footerPad * 2, actionRowHeight);
+        int statusRowHeight = S(24);
+        Rectangle statusRow = new Rectangle(footerPad, actionRow.Top - S(6) - statusRowHeight, this.Width - footerPad * 2, statusRowHeight);
+
+        Rectangle articleArea = new Rectangle(content.Left, y, content.Width, Math.Max(1, statusRow.Top - S(8) - y));
 
         DrawHeader(g, header, titleFont, bodyFont, monoFont);
-        DrawServiceStatusRow(g, statusRow, labelFont, recordHitTargets);
         DrawToolbar(g, toolbar, labelFont, bodyFont, monoFont, glyphFont, recordHitTargets);
         DrawCaptionSourceRow(g, captionSourceRow, labelFont, recordHitTargets);
         if (hasFailure)
@@ -128,6 +142,8 @@ internal sealed partial class CaptionsBoardForm
         // make, and drawing the toolbar first would leave both one frame behind.
         DrawArticle(g, articleArea, strongFont, smallFont, monoSmallFont);
         DrawArticleToolbar(g, articleToolbar, smallFont, smallFont, monoSmallFont, glyphFont, recordHitTargets);
+        DrawServiceStatusRow(g, statusRow, labelFont, recordHitTargets);
+        DrawBottomActionRow(g, actionRow, footerFont, recordHitTargets);
 
         EdgeDockTabForm.DrawBoardAccentBorder(g, this.Size, EdgeDockTabRole.Captions, this.LayerScale);
     }
@@ -439,15 +455,22 @@ internal sealed partial class CaptionsBoardForm
             g.DrawString(modelLabel, labelFont, labelBrush, new Rectangle(x, bounds.Top, modelLabelWidth, bounds.Height), near);
             x += modelLabelWidth + gap;
 
-            x = DrawModelSegments(g, x, bounds, bodyFont, busy, recordHitTargets) + groupGap;
+            DrawModelSegments(g, x, bounds, bodyFont, busy, recordHitTargets);
         }
+    }
 
-        using (Pen separatorPen = new Pen(DesignTokens.WithAlpha(DesignTokens.Colors.Border, 140), Math.Max(1.0f, this.LayerScale)))
-        {
-            g.DrawLine(separatorPen, x, bounds.Top + S(2), x, bounds.Bottom - S(2));
-        }
-
-        x += groupGap;
+    // Primary action (start/stop) + Close, pinned to the board's bottom-left corner. Geometry (font,
+    // row height, left origin) is handed in by DrawBoard already matched to the other seven boards'
+    // shared footer rule -- see the comment at that call site -- so this method only has to place the
+    // two buttons left-to-right inside it, the same way GuardBoardForm.DrawFooter and
+    // ResetSpeedBoardForm.DrawFooter place theirs. The attribution text this row used to carry on its
+    // trailing edge is dropped: the row is denser now (it shares space with the service/settings chips
+    // directly above it), and no other board's footer carries a decorative label either.
+    private void DrawBottomActionRow(Graphics g, Rectangle bounds, Font font, bool recordHitTargets)
+    {
+        bool busy = this.operationRunning;
+        int gap = S(4);
+        int x = bounds.Left;
 
         bool runningPending = busy && this.pendingAction == CaptionsHitAction.ToggleRunning;
         string toggleLabel = runningPending ? "处理中…" : (this.snapshot.IsRunning ? "◼ 暂停翻译" : "▶ 启动翻译");
@@ -456,9 +479,9 @@ internal sealed partial class CaptionsBoardForm
         Color toggleColor = this.snapshot.IsRunning
             ? EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.Captions)
             : DesignTokens.Colors.Success;
-        int toggleButtonWidth = MeasureTextWidth(g, toggleLabel, bodyFont) + S(16);
+        int toggleButtonWidth = Math.Min(bounds.Width, Math.Max(S(42), MeasureTextWidth(g, toggleLabel, font) + S(14)));
         Rectangle toggleButtonBounds = new Rectangle(x, bounds.Top, toggleButtonWidth, bounds.Height);
-        DrawToolbarButton(g, toggleButtonBounds, toggleLabel, toggleColor, bodyFont, busy);
+        DrawToolbarButton(g, toggleButtonBounds, toggleLabel, toggleColor, font, busy);
         if (recordHitTargets && !busy)
         {
             this.hitTargets.Add(new CaptionsHitTarget { Bounds = toggleButtonBounds, Action = CaptionsHitAction.ToggleRunning });
@@ -467,24 +490,12 @@ internal sealed partial class CaptionsBoardForm
         x = toggleButtonBounds.Right + gap;
 
         string closeLabel = "✕ 关闭";
-        int closeWidth = MeasureTextWidth(g, closeLabel, bodyFont) + S(14);
+        int closeWidth = Math.Min(Math.Max(0, bounds.Right - x), Math.Max(S(42), MeasureTextWidth(g, closeLabel, font) + S(14)));
         Rectangle closeBounds = new Rectangle(x, bounds.Top, closeWidth, bounds.Height);
-        DrawToolbarButton(g, closeBounds, closeLabel, DesignTokens.Colors.Danger, bodyFont, false);
+        DrawToolbarButton(g, closeBounds, closeLabel, DesignTokens.Colors.Danger, font, false);
         if (recordHitTargets)
         {
             this.hitTargets.Add(new CaptionsHitTarget { Bounds = closeBounds, Action = CaptionsHitAction.Close });
-        }
-
-        x = closeBounds.Right + gap;
-
-        int attributionWidth = Math.Max(0, bounds.Right - x);
-        if (attributionWidth > S(16))
-        {
-            using (SolidBrush mutedBrush = new SolidBrush(DesignTokens.Colors.GlyphMuted))
-            using (StringFormat far = CreateFormat(StringAlignment.Far))
-            {
-                g.DrawString(AttributionText, bodyFont, mutedBrush, new Rectangle(x, bounds.Top, attributionWidth, bounds.Height), far);
-            }
         }
     }
 
