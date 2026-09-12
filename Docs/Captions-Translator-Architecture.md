@@ -1,6 +1,6 @@
 # Captions translator architecture
 
-适用版本：2.0.0.91
+适用版本：2.0.0.94
 一句话定位：DCA 是独立 DCA-Livetranslator 的轻量字幕显示与控制客户端。
 
 ## Ownership
@@ -8,7 +8,7 @@ Windows Live Captions supplies speech recognition. DCA-Livetranslator captures i
 
 ## Bridge
 `Core/BridgeProtocol.cs` is a source copy of the independent project's canonical contract, verified by SHA-256 before release. The wire uses schema_version 1, a current-user named pipe, a four-byte length and bounded UTF-8 JSON. The server restricts its ACL to the current SID and denies Network SID access. No shared DLL or DCA runtime reference is required.
-`CaptionBridgeClient` sends short-lived bounded requests on worker threads. `TranslatorCaptionReader` consumes session IDs and entry sequence IDs, appends each completed pair once, and retains its cursor on reconnect and local article Clear. Snapshots are cloned before presentation. Independent-only mode withholds captions from DCA; status remains available.
+`CaptionBridgeClient` sends short-lived bounded requests on worker threads. `TranslatorCaptionReader` consumes session IDs and article revision cursors. article_supported peers deliver source records and pending/translated/skipped/canceled/failed states; CaptionTranscript.Upsert updates by (session, record_id), preserving sentence order. Older peers retain completed-pair append compatibility. Both cursors survive reconnect and local Clear; late revisions of cleared records are suppressed. Snapshots are cloned before presentation. Independent-only mode withholds captions from DCA; status remains available.
 `TranslatorControlReader` maps cached remote status to the board's existing shape and sends start/pause, model/context/source commands and open-settings. DCA never changes independent settings files. `LiveCaptionsWindowTidy` forwards only a user's explicit collapse command.
 
 ## Output and lifetime
@@ -17,3 +17,12 @@ Modes are auto, standalone, dca and both. Auto uses DCA while its live UI provid
 ## Privacy and deployment
 Caption bodies/context/articles remain in memory; export is explicit. DCA's existing article export remains its only text write path. Standalone export belongs to that program. Runtime logs contain status metadata only. The legacy translator/proxy installation is retained but is not used by this pipeline.
 Independent source and executable: `E:/Codexproject/desktopdata/DCA-Livetranslator`. Configuration and metadata logs: `%LOCALAPPDATA%/DCA-Livetranslator`. DCA retains its existing identity and storage root. Both builds are ARM64; formal DCA builds require tracked sources and the existing detached launcher.
+
+## Captions operation board
+The footer's 字幕操作 menu in `Core/CaptionsBoardForm.Commands.cs` exposes new topic (retain article), temporary hide/restore both strips, full article, all four output routes, independent reading controls, shared idle-hide interval, glossary editor, global shortcut editor, translation settings and diagnosis/recovery. Detailed editors belong to DCA-Livetranslator and open via allowlisted settings_page commands; DCA adds no permanent window or layout slot. Existing board model/context/start-pause and local strip controls remain available.
+
+The menu uses DCA dark colors. Commands execute on workers under the board's existing single-operation gate. While any menu/submenu is open, dock hover/timeout/outside-click dismissal is suspended; closing consumes the menu click before dismissal resumes. No UI paint performs pipe I/O.
+
+Independent article has search, copy-current-sentence, source/translation/bilingual views and pause-on-scroll with return-to-latest. DCA's preview includes untranslated source statuses and retains its own 4000-entry ceiling; the independent full article holds 10000 source records. Neither is persisted automatically. New topic resets translation context and cancels stale work while retaining both articles. DCA clear is local and does not reset the translator's context.
+
+`display_hidden` suppresses DCA text/settled display while article revisions still arrive. `temporarily_hidden` is the user's toggle; idle hiding is separately computed by the independent engine. Diagnostics distinguish missing/unresolved capture, waiting for a model and failed translation; DCA connection readiness and shortcut conflicts are displayed. Retry/reconnect commands remain owner actions; DCA never launches ASR or hosts a second model.

@@ -10,6 +10,8 @@ using System.Web.Script.Serialization;
 // build/verification compares hashes. No dependency on either program's UI or settings types.
 internal sealed class BridgeEntry
 {
+    public long record_id { get; set; }
+    public string state { get; set; }
     public long seq { get; set; }
     public string original { get; set; }
     public string translated { get; set; }
@@ -22,6 +24,7 @@ internal sealed class BridgeRequest
     public string value { get; set; }
     public string session { get; set; }
     public long after_seq { get; set; }
+    public long after_article_seq { get; set; }
     public bool dca_can_display { get; set; }
     public string request_id { get; set; }
 }
@@ -37,6 +40,18 @@ internal sealed class BridgeSnapshot
     public bool live_captions { get; set; }
     public bool dca_output { get; set; }
     public bool standalone_output { get; set; }
+    public bool display_hidden { get; set; }
+    public bool temporarily_hidden { get; set; }
+    public bool dca_connected { get; set; }
+    public bool article_supported { get; set; }
+    public BridgeEntry[] article_entries { get; set; }
+    public long article_revision { get; set; }
+    public string diagnostic_code { get; set; }
+    public string shortcut_status { get; set; }
+    public int recent_sentences { get; set; }
+    public int opacity_percent { get; set; }
+    public int idle_hide_seconds { get; set; }
+    public string monitor { get; set; }
     public string status { get; set; }
     public string model { get; set; }
     public string[] models { get; set; }

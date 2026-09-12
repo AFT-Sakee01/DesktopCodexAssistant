@@ -148,6 +148,7 @@
     "Settings/WidgetSettings.cs",
     "Settings/Win11SettingsForm.cs",
     "Core/BridgeProtocol.cs",
-    "Core/CaptionBridgeClient.cs"
+    "Core/CaptionBridgeClient.cs",
+    "Core/CaptionsBoardForm.Commands.cs"
   ]
 }

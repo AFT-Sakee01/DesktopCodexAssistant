@@ -4,12 +4,9 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 
-// The running article: every sentence the translator finished, in order, as prose rather than as a
-// list of subtitle lines.
-//
-// Only settled sentences go in. The line still being translated is deliberately excluded -- it is
-// rewritten several times a second and re-translated from scratch as it grows, so an article built
-// from it would rewrite its own last paragraph continuously.
+// Memory-only article projection. New bridge records include source text and an explicit pending,
+// skipped or failed state; later revisions update the same sentence identity without duplicating it.
+// Legacy Append remains for fixtures and older bridge peers that send only completed pairs.
 //
 // Paragraphs come from silence: when nothing new arrives for ParagraphGapSeconds the speaker has
 // moved on, which is the only paragraph signal available here (the recogniser gives sentences, never
@@ -32,6 +29,8 @@ internal sealed class CaptionTranscript
 
     private sealed class Entry
     {
+        internal string Session;
+        internal long RecordId;
         internal string Translated;
         internal string Original;
         internal bool StartsParagraph;
@@ -42,6 +41,24 @@ internal sealed class CaptionTranscript
     private DateTime lastAppendUtc = DateTime.MinValue;
     private int revision;
 
+    private string clearedSession="";
+    private long clearedRecord;
+    internal void Upsert(BridgeEntry remote,string session,DateTime utc)
+    {
+        lock(entriesLock)
+        {
+            if(session==clearedSession&&remote.record_id<=clearedRecord)return;
+            Entry row=entries.Find(e=>e.Session==session&&e.RecordId==remote.record_id);
+            if(row==null)
+            {
+                row=new Entry{Session=session,RecordId=remote.record_id,StartsParagraph=entries.Count==0||(utc-lastAppendUtc).TotalSeconds>=ParagraphGapSeconds};
+                int at=entries.FindIndex(e=>e.Session==session&&e.RecordId>remote.record_id);
+                if(at<0)entries.Add(row);else entries.Insert(at,row);
+                lastAppendUtc=utc;while(entries.Count>MaxEntries)entries.RemoveAt(0);
+            }
+            row.Original=remote.original??"";row.Translated=string.IsNullOrEmpty(remote.translated)?"［"+(remote.state??"未翻译")+"］":remote.translated;revision++;
+        }
+    }
     internal void Append(string translated, string original, DateTime nowUtc)
     {
         string translatedText = (translated ?? string.Empty).Trim();
@@ -106,6 +123,7 @@ internal sealed class CaptionTranscript
     {
         lock (this.entriesLock)
         {
+            if(entries.Count>0){clearedSession=entries[entries.Count-1].Session;clearedRecord=0;foreach(var row in entries)if(row.Session==clearedSession)clearedRecord=Math.Max(clearedRecord,row.RecordId);}
             this.entries.Clear();
             this.lastAppendUtc = DateTime.MinValue;
             this.revision++;

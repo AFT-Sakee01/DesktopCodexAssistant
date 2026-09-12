@@ -466,7 +466,7 @@ internal sealed partial class CaptionsBoardForm
         int gap = S(4);
         int x = bounds.Left;
 
-        string settingsLabel = "翻译设置";
+        string settingsLabel = "字幕操作 ▾";
         int settingsWidth = Math.Min(bounds.Width, Math.Max(S(42), MeasureTextWidth(g, settingsLabel, buttonFont) + S(14)));
         Rectangle settingsBounds = new Rectangle(x, bounds.Top, settingsWidth, bounds.Height);
         DrawToolbarButton(g, settingsBounds, settingsLabel, DesignTokens.Colors.TextMuted, buttonFont, busy);
@@ -1243,6 +1243,11 @@ internal sealed partial class CaptionsBoardForm
             // Every service down, so all four status-strip start actions are registered in the same
             // frame: that is the only state in which the full interactive surface of this board is
             // drawn at once, and therefore the only state that can prove nothing overlaps.
+            using(var menu=form.BuildOperationsMenu(new BridgeSnapshot{output_mode="auto",diagnostic_code="standby"}))
+            {
+                foreach(string key in new[]{"new_topic:","toggle_hidden:","article:","output_mode:both","recent_sentences:5","opacity_percent:25","idle_hide_seconds:0","monitor:","settings_page:glossary","settings_page:shortcuts","retry:","reconnect_capture:","settings:"})
+                    if(menu.Items.Find(key,true).Length==0)throw new InvalidOperationException("Caption operation menu missing "+key);
+            }
             form.snapshot = CreateAllServicesDownFixtureSnapshot();
             // A seeded article is part of the densest frame: with nothing to page through, the two
             // paging buttons are inert and would not be checked for overlap at all.

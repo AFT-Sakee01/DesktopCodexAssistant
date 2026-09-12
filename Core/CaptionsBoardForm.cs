@@ -421,6 +421,7 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
 
     private bool UpdateOutsideClickDismissal(DateTime nowUtc)
     {
+        if(OperationsMenuOpen)return false;
         if (!this.Visible || !this.IsLeftDocked || this.CurrentSettings == null ||
             !this.CurrentSettings.LeftDockOutsideClickCollapseEnabled)
         {
@@ -449,6 +450,7 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
 
     private bool UpdateDockCollapse(DateTime nowUtc)
     {
+        if(OperationsMenuOpen){this.dockPointerLeftUtc=DateTime.MinValue;return false;}
         if (!this.IsLeftDocked || !this.Visible)
         {
             this.dockPointerLeftUtc = DateTime.MinValue;
@@ -524,7 +526,7 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
         }
 
         int autoHideSeconds = this.CurrentSettings.CaptionsBoardAutoHideSeconds;
-        if (autoHideSeconds > 0 && !inside && !this.operationRunning && now >= this.lastInteractionUtc.AddSeconds(autoHideSeconds))
+        if (autoHideSeconds > 0 && !inside && !this.OperationsMenuOpen && !this.operationRunning && now >= this.lastInteractionUtc.AddSeconds(autoHideSeconds))
         {
             HideBoard();
             return;
@@ -646,6 +648,7 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
 
     private void ExecuteAction(CaptionsHitAction action, string payload)
     {
+        if(action==CaptionsHitAction.TranslatorSettings&&!operationRunning){OpenOperationsMenu();return;}
         if (action == CaptionsHitAction.Close)
         {
             HideBoard();
@@ -934,6 +937,7 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
     {
         if (disposing)
         {
+            if(operationsMenu!=null)operationsMenu.Dispose();
             DisposeDockTab();
             this.maintenanceTimer.Stop();
             this.maintenanceTimer.Tick -= OnMaintenanceTick;
