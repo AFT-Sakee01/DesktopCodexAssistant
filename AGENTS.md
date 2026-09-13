@@ -2,7 +2,7 @@
 
 Inherit `C:\Users\GengH\.codex\AGENTS.md`; keep only project constraints here. Documentation rules and owner map: `Docs/AGENTS.md`.
 
-Current version: `2.0.1.01`
+Current version: `2.0.1.02`
 
 ## Workflow
 
@@ -16,7 +16,7 @@ Current version: `2.0.1.01`
 - ASUS UX3407N / UX3607O dedicated Windows on Arm edition, not a generic hardware monitor. Build/test ARM64; compile, publish or validate x64 only on explicit request. Generic power/thermal fallbacks must not replace device-family calibration.
 - Preserve identity `Desktop Codex Assistant UX3407N/UX3607O`, executable `DesktopCodexAssistant.exe`; persist runtime data only under `%LOCALAPPDATA%\DesktopCodexAssistant`, never beside the executable.
 - Legacy Dock, Launchpad, top bar and Direct2D remain disabled; do not restore or depend on them. This does not disable the current edge dock tabs/boards.
-- Only visible surfaces: 13 independent right-edge `MetricTileForm` tiles; 7 left-edge dock tabs/boards (Network, Workbench, GUARD, Codex IQ, Reset / Speed, System Day, 字幕/Captions); `OperationForm`; on-demand Settings; `CaptionOverlayForm`. Only the 13 tiles, 7 tabs and Operation are layout-editable (21 items); boards, Settings and hidden forms are excluded.
+- Only visible surfaces: 13 independent right-edge `MetricTileForm` tiles; 8 left-edge dock tabs/boards (Network, Workbench, GUARD, Codex IQ, Reset / Speed, System Day, 字幕/Captions, ERRORS); `OperationForm`; on-demand Settings; `CaptionOverlayForm`. Only the 13 tiles, 8 tabs and Operation are layout-editable (22 items); boards, Settings and hidden forms are excluded.
 - `CaptionOverlayForm` is the sole surface outside the tile/dock model: click-through, no input, dock queue or layout slot; visible only while the translator produces captions.
 - `NetworkMonitorForm` is Dock-only; Radar and Power/Thermal display in right tiles, Clean IP in Network. Removed `ClaudeRadarForm`/`ConnectionCheckForm` stay removed; retain official `ClaudeCodeUsageReader`/`ClaudeCodeUsageScheduler` quota and Clean IP readers through current owners.
 - Render CLIs: `--render-networkmonitor`, `--render-tilecolumn`, `--render-operation` and board renderers; none for hidden hosts/headless owners.

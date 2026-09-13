@@ -1265,6 +1265,7 @@ internal static class Logger
         }
         catch
         {
+            Interlocked.Increment(ref ErrorsRuntimeHealth.LogWriteFailures);
             // Logging must never become an application failure path.
         }
         finally

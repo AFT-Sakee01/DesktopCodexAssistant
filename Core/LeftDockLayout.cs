@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 
@@ -69,7 +69,8 @@ internal static class LeftDockLayout
         EdgeDockTabRole.CodexIq,
         EdgeDockTabRole.ResetSpeed,
         EdgeDockTabRole.SystemDay,
-        EdgeDockTabRole.Captions
+        EdgeDockTabRole.Captions,
+        EdgeDockTabRole.Errors
     };
 
     public static Rectangle ResolveWorkArea(WidgetSettings settings)
@@ -87,6 +88,8 @@ internal static class LeftDockLayout
                 return settings.GuardBoardTransparencyOverridePercent;
             case EdgeDockTabRole.CodexIq:
                 return settings.CodexIqBoardTransparencyOverridePercent;
+            case EdgeDockTabRole.Errors:
+                return settings.ErrorsBoardTransparencyOverridePercent;
             case EdgeDockTabRole.ResetSpeed:
                 return settings.ResetSpeedBoardTransparencyOverridePercent;
             case EdgeDockTabRole.SystemDay:
@@ -108,6 +111,8 @@ internal static class LeftDockLayout
                 return settings.GuardBoardScaleOverridePercent;
             case EdgeDockTabRole.CodexIq:
                 return settings.CodexIqBoardScaleOverridePercent;
+            case EdgeDockTabRole.Errors:
+                return settings.ErrorsBoardScaleOverridePercent;
             case EdgeDockTabRole.ResetSpeed:
                 return settings.ResetSpeedBoardScaleOverridePercent;
             case EdgeDockTabRole.SystemDay:
@@ -257,6 +262,7 @@ internal static class LeftDockLayout
             case EdgeDockTabRole.CodexIq: return "Codex IQ";
             case EdgeDockTabRole.ResetSpeed: return "重置与速蹬";
             case EdgeDockTabRole.SystemDay: return "系统日记";
+            case EdgeDockTabRole.Errors: return "ERRORS 故障";
             case EdgeDockTabRole.Captions: return "字幕 Captions";
             default: return role.ToString();
         }
@@ -294,7 +300,7 @@ internal static class LeftDockLayout
         {
             settings.NetworkMonitorScaleOverridePercent = scales[a];
             settings.SpecBoardScaleOverridePercent = scales[b];
-            settings.CodexTaskBoardScaleOverridePercent = scales[c];
+            settings.ErrorsBoardScaleOverridePercent = scales[c];
             settings.GuardBoardScaleOverridePercent = scales[d];
             settings.CodexIqBoardScaleOverridePercent = scales[e];
             settings.ResetSpeedBoardScaleOverridePercent = scales[f];
@@ -321,11 +327,12 @@ internal static class LeftDockLayout
         constrained.ResetSpeedBoardScaleOverridePercent = 200;
         constrained.SystemDayBoardScaleOverridePercent = 200;
         constrained.CaptionsBoardScaleOverridePercent = 200;
-        // Height chosen so the seven 200%-scaled 30-logical-tall tabs (60px each = 420px body) leave
-        // exactly 60px of whitespace across the six gaps between them (10px/gap at 100% spacing).
-        Rectangle gapLimitedWorkArea = new Rectangle(0, 0, 800, 480);
+        constrained.ErrorsBoardScaleOverridePercent = 200;
+        // Height chosen so the eight 200%-scaled 30-logical-tall tabs (60px each = 480px body) leave
+        // exactly 70px of whitespace across the seven gaps between them (10px/gap at 100% spacing).
+        Rectangle gapLimitedWorkArea = new Rectangle(0, 0, 800, 550);
         Rectangle[] gapLimited = ResolveAutoTabBounds(constrained, gapLimitedWorkArea, 1.0f);
-        if (gapLimited.Length != 7 || gapLimited[0].Top != gapLimitedWorkArea.Top ||
+        if (gapLimited.Length != 8 || gapLimited[0].Top != gapLimitedWorkArea.Top ||
             gapLimited[gapLimited.Length - 1].Bottom != gapLimitedWorkArea.Bottom ||
             gapLimited[1].Top - gapLimited[0].Bottom != 10)
         {
@@ -361,10 +368,10 @@ internal static class LeftDockLayout
         int compactWhitespace = EdgeColumnSpacing.ResolveDistributedWhitespacePixels(
             arranged.LeftDockButtonGapPixels,
             workArea.Height - compactBodyHeight);
-        // arranged.LeftDockButtonOrder only lists six roles; Captions is not in that explicit
+        // arranged.LeftDockButtonOrder only lists six roles; Captions/Errors are not in that explicit
         // order but remains enabled, so ResolveEnabledQueue appends it after them -- the same
         // fallback that silently drops the retired CodexTask id from a pre-merge saved order.
-        if (compact.Length != 7 || compactRoles.Length != 7 ||
+        if (compact.Length != 8 || compactRoles.Length != 8 ||
             compactRoles[0] != EdgeDockTabRole.SystemDay ||
             compactRoles[1] != EdgeDockTabRole.ResetSpeed ||
             compactRoles[2] != EdgeDockTabRole.CodexIq ||
@@ -372,14 +379,15 @@ internal static class LeftDockLayout
             compactRoles[4] != EdgeDockTabRole.Guard ||
             compactRoles[5] != EdgeDockTabRole.SpecBoard ||
             compactRoles[6] != EdgeDockTabRole.Captions ||
-            compact[1].Top - compact[0].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 0, 6) ||
-            compact[2].Top - compact[1].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 1, 6) ||
-            compact[3].Top - compact[2].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 2, 6) ||
-            compact[4].Top - compact[3].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 3, 6) ||
-            compact[5].Top - compact[4].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 4, 6) ||
-            compact[6].Top - compact[5].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 5, 6))
+            compactRoles[7] != EdgeDockTabRole.Errors ||
+            compact[1].Top - compact[0].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 0, 7) ||
+            compact[2].Top - compact[1].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 1, 7) ||
+            compact[3].Top - compact[2].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 2, 7) ||
+            compact[4].Top - compact[3].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 3, 7) ||
+            compact[5].Top - compact[4].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 4, 7) ||
+            compact[6].Top - compact[5].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 5, 7))
         {
-            throw new InvalidOperationException("Left dock fixed-seven custom order or percentage spacing self-test failed.");
+            throw new InvalidOperationException("Left dock eight-role custom order or percentage spacing self-test failed.");
         }
 
         arranged.LeftDockButtonGapPixels = 0;
@@ -578,6 +586,7 @@ internal static class LeftDockLayout
 
         if (settings.IsColumnModuleHidden(true, role.ToString())) return false;
 
+        if (role == EdgeDockTabRole.Errors) return settings.ErrorsBoardLeftDockEnabled;
         return role == EdgeDockTabRole.Network ||
             role == EdgeDockTabRole.SpecBoard ||
             role == EdgeDockTabRole.Guard ||
@@ -742,6 +751,8 @@ internal static class LeftDockLayout
                 return settings.GuardBoardLeftDockTabCenterY;
             case EdgeDockTabRole.CodexIq:
                 return settings.CodexIqBoardLeftDockTabCenterY;
+            case EdgeDockTabRole.Errors:
+                return settings.ErrorsBoardLeftDockTabCenterY;
             case EdgeDockTabRole.ResetSpeed:
                 return settings.ResetSpeedBoardLeftDockTabCenterY;
             case EdgeDockTabRole.SystemDay:

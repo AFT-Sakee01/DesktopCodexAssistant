@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -11,7 +11,8 @@ internal enum EdgeDockTabRole
     CodexIq,
     ResetSpeed,
     SystemDay,
-    Captions
+    Captions,
+    Errors
 }
 
 // A 5x30 logical right-pointing trapezoid parked against the left screen edge. It is the only
@@ -141,6 +142,8 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
                 return DesignTokens.Colors.WarningDeep;
             case EdgeDockTabRole.Guard:
                 return DesignTokens.Colors.AccentAlt;
+            case EdgeDockTabRole.Errors:
+                return DesignTokens.Colors.Danger;
             case EdgeDockTabRole.CodexIq:
                 return DesignTokens.Colors.Accent;
             case EdgeDockTabRole.ResetSpeed:
@@ -595,7 +598,8 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
             BurnInProtection.CodexIqBoardSalt,
             BurnInProtection.ResetSpeedBoardSalt,
             BurnInProtection.SystemDayBoardSalt,
-            BurnInProtection.CaptionsBoardSalt
+            BurnInProtection.CaptionsBoardSalt,
+            BurnInProtection.ErrorsBoardSalt
         };
         for (int i = 0; i < boardSalts.Length; i++)
         {
@@ -701,7 +705,8 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
             EdgeDockTabRole.CodexIq,
             EdgeDockTabRole.ResetSpeed,
             EdgeDockTabRole.SystemDay,
-            EdgeDockTabRole.Captions
+            EdgeDockTabRole.Captions,
+            EdgeDockTabRole.Errors
         };
         for (int i = 0; i < roles.Length; i++)
         {

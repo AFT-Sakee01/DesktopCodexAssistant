@@ -69,6 +69,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
     private DateTime chinaEgressWarningSuppressedUntilUtc;
     private bool chinaEgressOutsideConfirmed;
     private WidgetSettings savedSettings;
+    private readonly ErrorsBoardCollector errorsCollector = new ErrorsBoardCollector();
     private PerfSnapshot snapshot;
     private int tickCount;
     private DateTime memoryCriticalSinceUtc;
@@ -327,6 +328,9 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         // The IQ board consumes the existing Codex Radar cache. Keeping this provider read-only
         // prevents a fifth dock surface from starting a second refresh cadence or bypassing Radar's
         // validation/fallback chain.
+        this.operationForm.ErrorsSnapshotProvider = this.errorsCollector.GetSnapshot;
+        this.operationForm.ErrorsScanRequested = this.errorsCollector.RequestScan;
+        this.operationForm.ErrorsCollectionVisibilityChanged = this.errorsCollector.SetVisible;
         this.operationForm.CodexIqSnapshotProvider = delegate
         {
             if (this.codexRadarForm == null || this.codexRadarForm.IsDisposed)
@@ -982,6 +986,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
             this.translatorControlReader = null;
         }
 
+        this.errorsCollector.Dispose();
         DisposeSystemDayHistory();
 
         if (this.networkMonitorForm != null)
@@ -1065,6 +1070,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
 
         if (IsPowerResumeEventType(eventType))
         {
+            this.errorsCollector.Resume();
             RecordSystemDayResume();
             if (this.operationForm != null && !this.operationForm.IsDisposed)
             {
@@ -1741,6 +1747,15 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
             UpdateAlertIconStates();
             UiHangWatchdog.MarkUiCheckpoint("widget.main_tick:system_day_history");
             RecordSystemDaySample();
+            this.errorsCollector.Tick(this.CurrentSettings, delegate
+            {
+                ErrorsSelfCheckInput input = this.codexRadarForm == null ? new ErrorsSelfCheckInput() : this.codexRadarForm.BuildErrorsSelfCheckInput();
+                input.DeviceKnown = ErrorsRuntimeHealth.DeviceKnown;
+                input.DeviceSupported = ErrorsRuntimeHealth.DeviceSupported;
+                GuardRuntime guard = this.operationForm == null ? null : this.operationForm.PeekGuardRuntime();
+                input.GuardFailed = guard != null && (guard.LastActionDetail ?? string.Empty).Contains("失败");
+                return input;
+            });
             UiHangWatchdog.MarkUiCheckpoint("widget.main_tick:metric_tiles");
             PushMetricTileFeed();
 

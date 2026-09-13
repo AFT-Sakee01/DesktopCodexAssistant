@@ -1,6 +1,6 @@
 # Docs 维护规则
 
-适用版本：2.0.0.99
+适用版本：2.0.1.02
 本文件管 `Docs/`、`README.md` 与三套索引；与根 `AGENTS.md` 冲突时以根规则为准。
 
 继承全局规则；通用索引字段、更新时机和 SPEC 生命周期见 `sakees-coding-skills` 的 `references/index-schemas.md`，维护记录字段、词表及追加规则见 `references/changelog.md`，按需读取。以下只保留项目补充与例外，不复制通用规则。
@@ -20,6 +20,7 @@
 | `Docs/Codex-ClaudeRadar-Architecture.md` | Claude 官方额度、缓存、CLD tile、服务健康边界 |
 | `Docs/NetworkMonitor-Architecture.md` | Network Dock |
 | `Docs/PowerThermal-Architecture.md` | Power/Thermal owner |
+| `Docs/ErrorsBoard-Architecture.md` | ERRORS 三分区、采集/投影边界及元数据状态文件 |
 | `Docs/SystemDayBoard-Architecture.md` | 系统日记、按日历史、峰值/热区数据契约 |
 | `Docs/Captions-Translator-Architecture.md` | 字幕程序与 DCA 的职责、管道、显示及数据边界 |
 | `Docs/Hardware-Support.md` | 硬件支持与设备家族差异 |

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -159,7 +159,8 @@ internal sealed partial class OperationForm
         CodexIq,
         ResetSpeed,
         SystemDay,
-        Captions
+        Captions,
+        Errors
     }
 
     // Single place that knows the full membership of the queue. Every expand path routes through
@@ -176,7 +177,8 @@ internal sealed partial class OperationForm
             LeftDockBoardKind.CodexIq,
             LeftDockBoardKind.ResetSpeed,
             LeftDockBoardKind.SystemDay,
-            LeftDockBoardKind.Captions
+            LeftDockBoardKind.Captions,
+            LeftDockBoardKind.Errors
         };
     }
 
@@ -222,6 +224,10 @@ internal sealed partial class OperationForm
 
             case LeftDockBoardKind.SystemDay:
                 HideSystemDayBoardIfVisible();
+                break;
+
+            case LeftDockBoardKind.Errors:
+                HideErrorsBoardIfVisible();
                 break;
 
             case LeftDockBoardKind.Captions:

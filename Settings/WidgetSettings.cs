@@ -182,7 +182,7 @@ internal sealed class WidgetSettings
     public const int DefaultColumnGroupOffsetY = 0;
     public static readonly string[] DefaultLeftDockButtonOrder = new string[]
     {
-        "Network", "SpecBoard", "Guard", "CodexIq", "ResetSpeed", "SystemDay", "Captions"
+        "Network", "SpecBoard", "Guard", "CodexIq", "ResetSpeed", "SystemDay", "Captions", "Errors"
     };
     // Guard board: the fourth dock member. It borrows the Spec board's footprint the same way the
     // docked network panel does, so it has no width/height settings of its own.
@@ -190,8 +190,11 @@ internal sealed class WidgetSettings
     public const int MaxGuardBoardAutoHideSeconds = 600;
     public const int DefaultGuardBoardAutoHideSeconds = 30;
     public const int MinCodexIqBoardAutoHideSeconds = 0;
+    public const int MinErrorsBoardAutoHideSeconds = 0;
     public const int MaxCodexIqBoardAutoHideSeconds = 600;
+    public const int MaxErrorsBoardAutoHideSeconds = 600;
     public const int DefaultCodexIqBoardAutoHideSeconds = 30;
+    public const int DefaultErrorsBoardAutoHideSeconds = 30;
     public const int MinResetSpeedBoardAutoHideSeconds = 0;
     public const int MaxResetSpeedBoardAutoHideSeconds = 600;
     public const int DefaultResetSpeedBoardAutoHideSeconds = 30;
@@ -295,7 +298,7 @@ internal sealed class WidgetSettings
     public const int DefaultNightDimLuminancePercent = 60;
     public const int MinWindowScaleOverridePercent = -1;
     public const int MaxWindowScaleOverridePercent = 200;
-    private const int CurrentSettingsVersion = 110;
+    private const int CurrentSettingsVersion = 111;
     internal const int MinCaptionOverlayFontSize = 12;
     internal const int MaxCaptionOverlayFontSize = 48;
     internal const int DefaultCaptionOverlayFontSize = 22;
@@ -421,6 +424,7 @@ internal sealed class WidgetSettings
     public int CodexTaskBoardTransparencyOverridePercent { get; set; }
     public int GuardBoardTransparencyOverridePercent { get; set; }
     public int CodexIqBoardTransparencyOverridePercent { get; set; }
+    public int ErrorsBoardTransparencyOverridePercent { get; set; }
     public int ResetSpeedBoardTransparencyOverridePercent { get; set; }
     public int SystemDayBoardTransparencyOverridePercent { get; set; }
     public int CaptionsBoardTransparencyOverridePercent { get; set; }
@@ -442,6 +446,7 @@ internal sealed class WidgetSettings
     public int CodexTaskBoardScaleOverridePercent { get; set; }
     public int GuardBoardScaleOverridePercent { get; set; }
     public int CodexIqBoardScaleOverridePercent { get; set; }
+    public int ErrorsBoardScaleOverridePercent { get; set; }
     public int ResetSpeedBoardScaleOverridePercent { get; set; }
     public int SystemDayBoardScaleOverridePercent { get; set; }
     public int CaptionsBoardScaleOverridePercent { get; set; }
@@ -492,8 +497,19 @@ internal sealed class WidgetSettings
     public int GuardBoardLeftDockTabCenterY { get; set; }
     public int GuardBoardAutoHideSeconds { get; set; }
     public bool CodexIqBoardLeftDockEnabled { get; set; }
+    public bool ErrorsBoardLeftDockEnabled { get; set; }
     public int CodexIqBoardLeftDockTabCenterY { get; set; }
+    public int ErrorsBoardLeftDockTabCenterY { get; set; }
     public int CodexIqBoardAutoHideSeconds { get; set; }
+    public int ErrorsScanIntervalSeconds { get; set; }
+    public int ErrorsWindowHours { get; set; }
+    public bool ErrorsSelfCheckEnabled { get; set; }
+    public bool ErrorsProcessWatchEnabled { get; set; }
+    public string ErrorsProcessWatchList { get; set; }
+    public int ErrorsMemoryBaselineMultiplier { get; set; }
+    public int ErrorsDiskBurstGib { get; set; }
+    public bool ErrorsSystemEventEnabled { get; set; }
+    public int ErrorsBoardAutoHideSeconds { get; set; }
     public bool ResetSpeedBoardLeftDockEnabled { get; set; }
     public int ResetSpeedBoardLeftDockTabCenterY { get; set; }
     public int ResetSpeedBoardAutoHideSeconds { get; set; }
@@ -965,6 +981,7 @@ internal sealed class WidgetSettings
         this.CodexTaskBoardTransparencyOverridePercent = defaults.CodexTaskBoardTransparencyOverridePercent;
         this.GuardBoardTransparencyOverridePercent = defaults.GuardBoardTransparencyOverridePercent;
         this.CodexIqBoardTransparencyOverridePercent = defaults.CodexIqBoardTransparencyOverridePercent;
+        this.ErrorsBoardTransparencyOverridePercent = defaults.ErrorsBoardTransparencyOverridePercent;
         this.ResetSpeedBoardTransparencyOverridePercent = defaults.ResetSpeedBoardTransparencyOverridePercent;
         this.SystemDayBoardTransparencyOverridePercent = defaults.SystemDayBoardTransparencyOverridePercent;
         this.CaptionsBoardTransparencyOverridePercent = defaults.CaptionsBoardTransparencyOverridePercent;
@@ -986,6 +1003,7 @@ internal sealed class WidgetSettings
         this.CodexTaskBoardScaleOverridePercent = defaults.CodexTaskBoardScaleOverridePercent;
         this.GuardBoardScaleOverridePercent = defaults.GuardBoardScaleOverridePercent;
         this.CodexIqBoardScaleOverridePercent = defaults.CodexIqBoardScaleOverridePercent;
+        this.ErrorsBoardScaleOverridePercent = defaults.ErrorsBoardScaleOverridePercent;
         this.ResetSpeedBoardScaleOverridePercent = defaults.ResetSpeedBoardScaleOverridePercent;
         this.SystemDayBoardScaleOverridePercent = defaults.SystemDayBoardScaleOverridePercent;
         this.CaptionsBoardScaleOverridePercent = defaults.CaptionsBoardScaleOverridePercent;
@@ -1027,8 +1045,19 @@ internal sealed class WidgetSettings
         this.GuardBoardLeftDockTabCenterY = defaults.GuardBoardLeftDockTabCenterY;
         this.GuardBoardAutoHideSeconds = defaults.GuardBoardAutoHideSeconds;
         this.CodexIqBoardLeftDockEnabled = defaults.CodexIqBoardLeftDockEnabled;
+        this.ErrorsBoardLeftDockEnabled = defaults.ErrorsBoardLeftDockEnabled;
         this.CodexIqBoardLeftDockTabCenterY = defaults.CodexIqBoardLeftDockTabCenterY;
+        this.ErrorsBoardLeftDockTabCenterY = defaults.ErrorsBoardLeftDockTabCenterY;
         this.CodexIqBoardAutoHideSeconds = defaults.CodexIqBoardAutoHideSeconds;
+        this.ErrorsScanIntervalSeconds = defaults.ErrorsScanIntervalSeconds;
+        this.ErrorsWindowHours = defaults.ErrorsWindowHours;
+        this.ErrorsSelfCheckEnabled = defaults.ErrorsSelfCheckEnabled;
+        this.ErrorsProcessWatchEnabled = defaults.ErrorsProcessWatchEnabled;
+        this.ErrorsProcessWatchList = defaults.ErrorsProcessWatchList;
+        this.ErrorsMemoryBaselineMultiplier = defaults.ErrorsMemoryBaselineMultiplier;
+        this.ErrorsDiskBurstGib = defaults.ErrorsDiskBurstGib;
+        this.ErrorsSystemEventEnabled = defaults.ErrorsSystemEventEnabled;
+        this.ErrorsBoardAutoHideSeconds = defaults.ErrorsBoardAutoHideSeconds;
         this.ResetSpeedBoardLeftDockEnabled = defaults.ResetSpeedBoardLeftDockEnabled;
         this.ResetSpeedBoardLeftDockTabCenterY = defaults.ResetSpeedBoardLeftDockTabCenterY;
         this.ResetSpeedBoardAutoHideSeconds = defaults.ResetSpeedBoardAutoHideSeconds;
@@ -1204,6 +1233,7 @@ internal sealed class WidgetSettings
         settings.CodexTaskBoardTransparencyOverridePercent = -1;
         settings.GuardBoardTransparencyOverridePercent = -1;
         settings.CodexIqBoardTransparencyOverridePercent = -1;
+        settings.ErrorsBoardTransparencyOverridePercent = -1;
         settings.ResetSpeedBoardTransparencyOverridePercent = -1;
         settings.SystemDayBoardTransparencyOverridePercent = -1;
         settings.CaptionsBoardTransparencyOverridePercent = -1;
@@ -1225,6 +1255,7 @@ internal sealed class WidgetSettings
         settings.CodexTaskBoardScaleOverridePercent = -1;
         settings.GuardBoardScaleOverridePercent = -1;
         settings.CodexIqBoardScaleOverridePercent = -1;
+        settings.ErrorsBoardScaleOverridePercent = -1;
         settings.ResetSpeedBoardScaleOverridePercent = -1;
         settings.SystemDayBoardScaleOverridePercent = -1;
         settings.CaptionsBoardScaleOverridePercent = -1;
@@ -1266,8 +1297,19 @@ internal sealed class WidgetSettings
         settings.GuardBoardLeftDockTabCenterY = AutoLeftDockTabCenterY;
         settings.GuardBoardAutoHideSeconds = DefaultGuardBoardAutoHideSeconds;
         settings.CodexIqBoardLeftDockEnabled = true;
+        settings.ErrorsBoardLeftDockEnabled = true;
         settings.CodexIqBoardLeftDockTabCenterY = AutoLeftDockTabCenterY;
+        settings.ErrorsBoardLeftDockTabCenterY = AutoLeftDockTabCenterY;
         settings.CodexIqBoardAutoHideSeconds = DefaultCodexIqBoardAutoHideSeconds;
+        settings.ErrorsScanIntervalSeconds = 60;
+        settings.ErrorsWindowHours = 24;
+        settings.ErrorsSelfCheckEnabled = true;
+        settings.ErrorsProcessWatchEnabled = true;
+        settings.ErrorsProcessWatchList = "Codex,ChatGPT,Claude,SeelenUI,Code,DCA-Livetranslator,msedge,chrome,firefox";
+        settings.ErrorsMemoryBaselineMultiplier = 2;
+        settings.ErrorsDiskBurstGib = 4;
+        settings.ErrorsSystemEventEnabled = true;
+        settings.ErrorsBoardAutoHideSeconds = DefaultErrorsBoardAutoHideSeconds;
         settings.ResetSpeedBoardLeftDockEnabled = true;
         settings.ResetSpeedBoardLeftDockTabCenterY = AutoLeftDockTabCenterY;
         settings.ResetSpeedBoardAutoHideSeconds = DefaultResetSpeedBoardAutoHideSeconds;
@@ -1447,6 +1489,7 @@ internal sealed class WidgetSettings
         settings.CodexTaskBoardTransparencyOverridePercent = -1;
         settings.GuardBoardTransparencyOverridePercent = -1;
         settings.CodexIqBoardTransparencyOverridePercent = -1;
+        settings.ErrorsBoardTransparencyOverridePercent = -1;
         settings.ResetSpeedBoardTransparencyOverridePercent = -1;
         settings.SystemDayBoardTransparencyOverridePercent = -1;
         settings.CaptionsBoardTransparencyOverridePercent = -1;
@@ -1468,6 +1511,7 @@ internal sealed class WidgetSettings
         settings.CodexTaskBoardScaleOverridePercent = -1;
         settings.GuardBoardScaleOverridePercent = -1;
         settings.CodexIqBoardScaleOverridePercent = -1;
+        settings.ErrorsBoardScaleOverridePercent = -1;
         settings.ResetSpeedBoardScaleOverridePercent = -1;
         settings.SystemDayBoardScaleOverridePercent = -1;
         settings.CaptionsBoardScaleOverridePercent = -1;
@@ -1507,8 +1551,19 @@ internal sealed class WidgetSettings
         settings.GuardBoardLeftDockTabCenterY = AutoLeftDockTabCenterY;
         settings.GuardBoardAutoHideSeconds = DefaultGuardBoardAutoHideSeconds;
         settings.CodexIqBoardLeftDockEnabled = true;
+        settings.ErrorsBoardLeftDockEnabled = true;
         settings.CodexIqBoardLeftDockTabCenterY = AutoLeftDockTabCenterY;
+        settings.ErrorsBoardLeftDockTabCenterY = AutoLeftDockTabCenterY;
         settings.CodexIqBoardAutoHideSeconds = DefaultCodexIqBoardAutoHideSeconds;
+        settings.ErrorsScanIntervalSeconds = 60;
+        settings.ErrorsWindowHours = 24;
+        settings.ErrorsSelfCheckEnabled = true;
+        settings.ErrorsProcessWatchEnabled = true;
+        settings.ErrorsProcessWatchList = "Codex,ChatGPT,Claude,SeelenUI,Code,DCA-Livetranslator,msedge,chrome,firefox";
+        settings.ErrorsMemoryBaselineMultiplier = 2;
+        settings.ErrorsDiskBurstGib = 4;
+        settings.ErrorsSystemEventEnabled = true;
+        settings.ErrorsBoardAutoHideSeconds = DefaultErrorsBoardAutoHideSeconds;
         settings.ResetSpeedBoardLeftDockEnabled = true;
         settings.ResetSpeedBoardLeftDockTabCenterY = AutoLeftDockTabCenterY;
         settings.ResetSpeedBoardAutoHideSeconds = DefaultResetSpeedBoardAutoHideSeconds;
@@ -1682,6 +1737,7 @@ internal sealed class WidgetSettings
             CodexTaskBoardTransparencyOverridePercent = this.CodexTaskBoardTransparencyOverridePercent,
             GuardBoardTransparencyOverridePercent = this.GuardBoardTransparencyOverridePercent,
             CodexIqBoardTransparencyOverridePercent = this.CodexIqBoardTransparencyOverridePercent,
+            ErrorsBoardTransparencyOverridePercent = this.ErrorsBoardTransparencyOverridePercent,
             ResetSpeedBoardTransparencyOverridePercent = this.ResetSpeedBoardTransparencyOverridePercent,
             SystemDayBoardTransparencyOverridePercent = this.SystemDayBoardTransparencyOverridePercent,
             CaptionsBoardTransparencyOverridePercent = this.CaptionsBoardTransparencyOverridePercent,
@@ -1703,6 +1759,7 @@ internal sealed class WidgetSettings
             CodexTaskBoardScaleOverridePercent = this.CodexTaskBoardScaleOverridePercent,
             GuardBoardScaleOverridePercent = this.GuardBoardScaleOverridePercent,
             CodexIqBoardScaleOverridePercent = this.CodexIqBoardScaleOverridePercent,
+            ErrorsBoardScaleOverridePercent = this.ErrorsBoardScaleOverridePercent,
             ResetSpeedBoardScaleOverridePercent = this.ResetSpeedBoardScaleOverridePercent,
             SystemDayBoardScaleOverridePercent = this.SystemDayBoardScaleOverridePercent,
             CaptionsBoardScaleOverridePercent = this.CaptionsBoardScaleOverridePercent,
@@ -1746,8 +1803,19 @@ internal sealed class WidgetSettings
             GuardBoardLeftDockTabCenterY = this.GuardBoardLeftDockTabCenterY,
             GuardBoardAutoHideSeconds = this.GuardBoardAutoHideSeconds,
             CodexIqBoardLeftDockEnabled = this.CodexIqBoardLeftDockEnabled,
+            ErrorsBoardLeftDockEnabled = this.ErrorsBoardLeftDockEnabled,
             CodexIqBoardLeftDockTabCenterY = this.CodexIqBoardLeftDockTabCenterY,
+            ErrorsBoardLeftDockTabCenterY = this.ErrorsBoardLeftDockTabCenterY,
             CodexIqBoardAutoHideSeconds = this.CodexIqBoardAutoHideSeconds,
+            ErrorsScanIntervalSeconds = this.ErrorsScanIntervalSeconds,
+            ErrorsWindowHours = this.ErrorsWindowHours,
+            ErrorsSelfCheckEnabled = this.ErrorsSelfCheckEnabled,
+            ErrorsProcessWatchEnabled = this.ErrorsProcessWatchEnabled,
+            ErrorsProcessWatchList = this.ErrorsProcessWatchList,
+            ErrorsMemoryBaselineMultiplier = this.ErrorsMemoryBaselineMultiplier,
+            ErrorsDiskBurstGib = this.ErrorsDiskBurstGib,
+            ErrorsSystemEventEnabled = this.ErrorsSystemEventEnabled,
+            ErrorsBoardAutoHideSeconds = this.ErrorsBoardAutoHideSeconds,
             ResetSpeedBoardLeftDockEnabled = this.ResetSpeedBoardLeftDockEnabled,
             ResetSpeedBoardLeftDockTabCenterY = this.ResetSpeedBoardLeftDockTabCenterY,
             ResetSpeedBoardAutoHideSeconds = this.ResetSpeedBoardAutoHideSeconds,
@@ -1947,6 +2015,7 @@ internal sealed class WidgetSettings
         this.CodexTaskBoardTransparencyOverridePercent = Clamp(this.CodexTaskBoardTransparencyOverridePercent, MinWindowTransparencyOverridePercent, MaxWindowTransparencyOverridePercent);
         this.GuardBoardTransparencyOverridePercent = Clamp(this.GuardBoardTransparencyOverridePercent, MinWindowTransparencyOverridePercent, MaxWindowTransparencyOverridePercent);
         this.CodexIqBoardTransparencyOverridePercent = Clamp(this.CodexIqBoardTransparencyOverridePercent, MinWindowTransparencyOverridePercent, MaxWindowTransparencyOverridePercent);
+        this.ErrorsBoardTransparencyOverridePercent = Clamp(this.ErrorsBoardTransparencyOverridePercent, MinWindowTransparencyOverridePercent, MaxWindowTransparencyOverridePercent);
         this.ResetSpeedBoardTransparencyOverridePercent = Clamp(this.ResetSpeedBoardTransparencyOverridePercent, MinWindowTransparencyOverridePercent, MaxWindowTransparencyOverridePercent);
         this.SystemDayBoardTransparencyOverridePercent = Clamp(this.SystemDayBoardTransparencyOverridePercent, MinWindowTransparencyOverridePercent, MaxWindowTransparencyOverridePercent);
         this.CaptionsBoardTransparencyOverridePercent = Clamp(this.CaptionsBoardTransparencyOverridePercent, MinWindowTransparencyOverridePercent, MaxWindowTransparencyOverridePercent);
@@ -1962,6 +2031,7 @@ internal sealed class WidgetSettings
         this.CodexTaskBoardScaleOverridePercent = NormalizeWindowScaleOverride(this.CodexTaskBoardScaleOverridePercent);
         this.GuardBoardScaleOverridePercent = NormalizeWindowScaleOverride(this.GuardBoardScaleOverridePercent);
         this.CodexIqBoardScaleOverridePercent = NormalizeWindowScaleOverride(this.CodexIqBoardScaleOverridePercent);
+        this.ErrorsBoardScaleOverridePercent = NormalizeWindowScaleOverride(this.ErrorsBoardScaleOverridePercent);
         this.ResetSpeedBoardScaleOverridePercent = NormalizeWindowScaleOverride(this.ResetSpeedBoardScaleOverridePercent);
         this.SystemDayBoardScaleOverridePercent = NormalizeWindowScaleOverride(this.SystemDayBoardScaleOverridePercent);
         this.CaptionsBoardScaleOverridePercent = NormalizeWindowScaleOverride(this.CaptionsBoardScaleOverridePercent);
@@ -2015,7 +2085,14 @@ internal sealed class WidgetSettings
         this.GuardBoardLeftDockTabCenterY = NormalizeLeftDockTabCenterY(this.GuardBoardLeftDockTabCenterY);
         this.GuardBoardAutoHideSeconds = Clamp(this.GuardBoardAutoHideSeconds, MinGuardBoardAutoHideSeconds, MaxGuardBoardAutoHideSeconds);
         this.CodexIqBoardLeftDockTabCenterY = NormalizeLeftDockTabCenterY(this.CodexIqBoardLeftDockTabCenterY);
+        this.ErrorsBoardLeftDockTabCenterY = NormalizeLeftDockTabCenterY(this.ErrorsBoardLeftDockTabCenterY);
         this.CodexIqBoardAutoHideSeconds = Clamp(this.CodexIqBoardAutoHideSeconds, MinCodexIqBoardAutoHideSeconds, MaxCodexIqBoardAutoHideSeconds);
+        this.ErrorsScanIntervalSeconds = Clamp(this.ErrorsScanIntervalSeconds, 30, 3600);
+        this.ErrorsWindowHours = Clamp(this.ErrorsWindowHours, 1, 168);
+        this.ErrorsProcessWatchList = NormalizeErrorsProcessWatchList(this.ErrorsProcessWatchList);
+        this.ErrorsMemoryBaselineMultiplier = Clamp(this.ErrorsMemoryBaselineMultiplier, 2, 10);
+        this.ErrorsDiskBurstGib = Clamp(this.ErrorsDiskBurstGib, 1, 128);
+        this.ErrorsBoardAutoHideSeconds = Clamp(this.ErrorsBoardAutoHideSeconds, MinErrorsBoardAutoHideSeconds, MaxErrorsBoardAutoHideSeconds);
         this.ResetSpeedBoardLeftDockTabCenterY = NormalizeLeftDockTabCenterY(this.ResetSpeedBoardLeftDockTabCenterY);
         this.ResetSpeedBoardAutoHideSeconds = Clamp(this.ResetSpeedBoardAutoHideSeconds, MinResetSpeedBoardAutoHideSeconds, MaxResetSpeedBoardAutoHideSeconds);
         this.SystemDayBoardLeftDockTabCenterY = NormalizeLeftDockTabCenterY(this.SystemDayBoardLeftDockTabCenterY);
@@ -2893,6 +2970,10 @@ internal sealed class WidgetSettings
                 CodexRadarModelCatalog.LegacyVersionFromKey(settings.CodexRadarModelKey);
         }
 
+        // New fields begin with CreateDefaults; preserve any explicitly saved values and append
+        // Errors to the normalized queue without disturbing the user's order or hidden IDs.
+        if (sourceFileExists && settingsVersion < 111) saveAfterMigration = true;
+
         if (saveAfterMigration && saveAfterMigrationToSamePath)
         {
             try
@@ -2915,6 +2996,7 @@ internal sealed class WidgetSettings
             NormalizeLeftDockTabCenterY(settings.NetworkMonitorLeftDockTabCenterY) == AutoLeftDockTabCenterY &&
             NormalizeLeftDockTabCenterY(settings.GuardBoardLeftDockTabCenterY) == AutoLeftDockTabCenterY &&
             NormalizeLeftDockTabCenterY(settings.CodexIqBoardLeftDockTabCenterY) == AutoLeftDockTabCenterY &&
+            NormalizeLeftDockTabCenterY(settings.ErrorsBoardLeftDockTabCenterY) == AutoLeftDockTabCenterY &&
             NormalizeLeftDockTabCenterY(settings.ResetSpeedBoardLeftDockTabCenterY) == AutoLeftDockTabCenterY &&
             NormalizeLeftDockTabCenterY(settings.SystemDayBoardLeftDockTabCenterY) == AutoLeftDockTabCenterY &&
             NormalizeLeftDockTabCenterY(settings.CaptionsBoardLeftDockTabCenterY) == AutoLeftDockTabCenterY;
@@ -3006,7 +3088,8 @@ internal sealed class WidgetSettings
 
     public void Save()
     {
-        SaveToPath(SettingsPath, true);
+        try { SaveToPath(SettingsPath, true); }
+        catch { System.Threading.Interlocked.Increment(ref ErrorsRuntimeHealth.SettingsWriteFailures); throw; }
     }
 
     internal void SaveToPathForSelfTest(string path)
@@ -3040,6 +3123,7 @@ internal sealed class WidgetSettings
             "CodexTaskBoardTransparencyOverridePercent=" + this.CodexTaskBoardTransparencyOverridePercent,
             "GuardBoardTransparencyOverridePercent=" + this.GuardBoardTransparencyOverridePercent,
             "CodexIqBoardTransparencyOverridePercent=" + this.CodexIqBoardTransparencyOverridePercent,
+            "ErrorsBoardTransparencyOverridePercent=" + this.ErrorsBoardTransparencyOverridePercent,
             "ResetSpeedBoardTransparencyOverridePercent=" + this.ResetSpeedBoardTransparencyOverridePercent,
             "SystemDayBoardTransparencyOverridePercent=" + this.SystemDayBoardTransparencyOverridePercent,
             "CaptionsBoardTransparencyOverridePercent=" + this.CaptionsBoardTransparencyOverridePercent,
@@ -3061,6 +3145,7 @@ internal sealed class WidgetSettings
             "CodexTaskBoardScaleOverridePercent=" + this.CodexTaskBoardScaleOverridePercent,
             "GuardBoardScaleOverridePercent=" + this.GuardBoardScaleOverridePercent,
             "CodexIqBoardScaleOverridePercent=" + this.CodexIqBoardScaleOverridePercent,
+            "ErrorsBoardScaleOverridePercent=" + this.ErrorsBoardScaleOverridePercent,
             "ResetSpeedBoardScaleOverridePercent=" + this.ResetSpeedBoardScaleOverridePercent,
             "SystemDayBoardScaleOverridePercent=" + this.SystemDayBoardScaleOverridePercent,
             "CaptionsBoardScaleOverridePercent=" + this.CaptionsBoardScaleOverridePercent,
@@ -3100,8 +3185,19 @@ internal sealed class WidgetSettings
             "GuardBoardLeftDockTabCenterY=" + this.GuardBoardLeftDockTabCenterY.ToString(CultureInfo.InvariantCulture),
             "GuardBoardAutoHideSeconds=" + this.GuardBoardAutoHideSeconds.ToString(CultureInfo.InvariantCulture),
             "CodexIqBoardLeftDockEnabled=" + this.CodexIqBoardLeftDockEnabled,
+            "ErrorsBoardLeftDockEnabled=" + this.ErrorsBoardLeftDockEnabled,
             "CodexIqBoardLeftDockTabCenterY=" + this.CodexIqBoardLeftDockTabCenterY.ToString(CultureInfo.InvariantCulture),
+            "ErrorsBoardLeftDockTabCenterY=" + this.ErrorsBoardLeftDockTabCenterY.ToString(CultureInfo.InvariantCulture),
             "CodexIqBoardAutoHideSeconds=" + this.CodexIqBoardAutoHideSeconds.ToString(CultureInfo.InvariantCulture),
+            "ErrorsScanIntervalSeconds=" + this.ErrorsScanIntervalSeconds,
+            "ErrorsWindowHours=" + this.ErrorsWindowHours,
+            "ErrorsSelfCheckEnabled=" + this.ErrorsSelfCheckEnabled,
+            "ErrorsProcessWatchEnabled=" + this.ErrorsProcessWatchEnabled,
+            "ErrorsProcessWatchList=" + this.ErrorsProcessWatchList,
+            "ErrorsMemoryBaselineMultiplier=" + this.ErrorsMemoryBaselineMultiplier,
+            "ErrorsDiskBurstGib=" + this.ErrorsDiskBurstGib,
+            "ErrorsSystemEventEnabled=" + this.ErrorsSystemEventEnabled,
+            "ErrorsBoardAutoHideSeconds=" + this.ErrorsBoardAutoHideSeconds.ToString(CultureInfo.InvariantCulture),
             "ResetSpeedBoardLeftDockEnabled=" + this.ResetSpeedBoardLeftDockEnabled,
             "ResetSpeedBoardLeftDockTabCenterY=" + this.ResetSpeedBoardLeftDockTabCenterY.ToString(CultureInfo.InvariantCulture),
             "ResetSpeedBoardAutoHideSeconds=" + this.ResetSpeedBoardAutoHideSeconds.ToString(CultureInfo.InvariantCulture),
@@ -3358,6 +3454,12 @@ internal sealed class WidgetSettings
             settings.CodexIqBoardTransparencyOverridePercent = intValue;
             return;
         }
+
+        if (string.Equals(key, "ErrorsBoardTransparencyOverridePercent", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out intValue))
+        {
+            settings.ErrorsBoardTransparencyOverridePercent = intValue;
+            return;
+        }
         if (string.Equals(key, "ResetSpeedBoardTransparencyOverridePercent", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out intValue))
         {
             settings.ResetSpeedBoardTransparencyOverridePercent = intValue;
@@ -3462,6 +3564,12 @@ internal sealed class WidgetSettings
         if (string.Equals(key, "CodexIqBoardScaleOverridePercent", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out intValue))
         {
             settings.CodexIqBoardScaleOverridePercent = intValue;
+            return;
+        }
+
+        if (string.Equals(key, "ErrorsBoardScaleOverridePercent", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out intValue))
+        {
+            settings.ErrorsBoardScaleOverridePercent = intValue;
             return;
         }
         if (string.Equals(key, "ResetSpeedBoardScaleOverridePercent", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out intValue))
@@ -3713,15 +3821,49 @@ internal sealed class WidgetSettings
             return;
         }
 
+        if (string.Equals(key, "ErrorsBoardLeftDockEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out boolValue))
+        {
+            settings.ErrorsBoardLeftDockEnabled = boolValue;
+            return;
+        }
+
         if (string.Equals(key, "CodexIqBoardLeftDockTabCenterY", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out intValue))
         {
             settings.CodexIqBoardLeftDockTabCenterY = intValue;
             return;
         }
 
+        if (string.Equals(key, "ErrorsBoardLeftDockTabCenterY", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out intValue))
+        {
+            settings.ErrorsBoardLeftDockTabCenterY = intValue;
+            return;
+        }
+
         if (string.Equals(key, "CodexIqBoardAutoHideSeconds", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out intValue))
         {
             settings.CodexIqBoardAutoHideSeconds = intValue;
+            return;
+        }
+
+        if (string.Equals(key, "ErrorsScanIntervalSeconds", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out intValue)) { settings.ErrorsScanIntervalSeconds = intValue; return; }
+
+        if (string.Equals(key, "ErrorsWindowHours", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out intValue)) { settings.ErrorsWindowHours = intValue; return; }
+
+        if (string.Equals(key, "ErrorsSelfCheckEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out boolValue)) { settings.ErrorsSelfCheckEnabled = boolValue; return; }
+
+        if (string.Equals(key, "ErrorsProcessWatchEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out boolValue)) { settings.ErrorsProcessWatchEnabled = boolValue; return; }
+
+        if (string.Equals(key, "ErrorsProcessWatchList", StringComparison.OrdinalIgnoreCase)) { settings.ErrorsProcessWatchList = value; return; }
+
+        if (string.Equals(key, "ErrorsMemoryBaselineMultiplier", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out intValue)) { settings.ErrorsMemoryBaselineMultiplier = intValue; return; }
+
+        if (string.Equals(key, "ErrorsDiskBurstGib", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out intValue)) { settings.ErrorsDiskBurstGib = intValue; return; }
+
+        if (string.Equals(key, "ErrorsSystemEventEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out boolValue)) { settings.ErrorsSystemEventEnabled = boolValue; return; }
+
+        if (string.Equals(key, "ErrorsBoardAutoHideSeconds", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out intValue))
+        {
+            settings.ErrorsBoardAutoHideSeconds = intValue;
             return;
         }
 
@@ -5392,6 +5534,7 @@ internal sealed class WidgetSettings
         RunCodexTaskMonitorSettingsSelfTest();
         RunSpecBoardSettingsSelfTest();
         RunCodexIqBoardSettingsSelfTest();
+        RunErrorsBoardSettingsSelfTest();
         RunResetSpeedBoardSettingsSelfTest();
         RunSystemDayBoardSettingsSelfTest();
         RunCaptionsBoardSettingsSelfTest();
@@ -5870,7 +6013,7 @@ internal sealed class WidgetSettings
         // Generic string-array sentinels are metric IDs and are invalid for the left dock (and
         // incomplete for the thirteen-tile column). Full legal permutations keep Clone/Save/Load testing
         // focused on persistence instead of intentionally triggering order repair.
-        settings.LeftDockButtonOrder = new string[] { "SystemDay", "ResetSpeed", "CodexIq", "Guard", "SpecBoard", "Network", "Captions" };
+        settings.LeftDockButtonOrder = new string[] { "SystemDay", "ResetSpeed", "CodexIq", "Guard", "SpecBoard", "Network", "Captions", "Errors" };
         settings.RightTileButtonOrder = new string[]
         {
             "DeepSeekQuota", "ClaudeQuota", "CodexQuota", "Guard", "Power", "Npu",
@@ -5982,7 +6125,7 @@ internal sealed class WidgetSettings
         AssertLayout(
             ColumnButtonOrdersEqual(
                 repaired.LeftDockButtonOrder,
-                new string[] { "Guard", "Network", "SpecBoard", "CodexIq", "ResetSpeed", "SystemDay", "Captions" }) &&
+                new string[] { "Guard", "Network", "SpecBoard", "CodexIq", "ResetSpeed", "SystemDay", "Captions", "Errors" }) &&
             ColumnButtonOrdersEqual(
                 repaired.RightTileButtonOrder,
                 new string[]
@@ -6961,6 +7104,54 @@ internal sealed class WidgetSettings
         Console.WriteLine("Codex task monitor settings: PASS defaults clone normalize save/load migrate(v69->v70)");
     }
 
+    private static string NormalizeErrorsProcessWatchList(string value)
+    {
+        // Only executable basenames are accepted; settings must never become a path/command store.
+        var names = new System.Collections.Generic.List<string>();
+        foreach (string part in (value ?? string.Empty).Split(','))
+        {
+            string name = part.Trim();
+            if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 4);
+            if (System.Text.RegularExpressions.Regex.IsMatch(name, @"^[A-Za-z0-9_-]{1,64}$") && !names.Contains(name)) names.Add(name);
+            if (names.Count == 32) break;
+        }
+        return string.Join(",", names.ToArray());
+    }
+
+    private static void RunErrorsBoardSettingsSelfTest()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "DCA-errors-settings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string path = Path.Combine(root, "settings.ini");
+            File.WriteAllText(path, "Version=110\nLeftDockButtonOrder=Captions,Network\n", SharedEncoding.Utf8NoBom);
+            WidgetSettings settings = LoadFromPath(path, true);
+            AssertLayout(settings.ErrorsBoardLeftDockEnabled && settings.ErrorsScanIntervalSeconds == 60 && settings.ErrorsWindowHours == 24 && Array.IndexOf(settings.LeftDockButtonOrder, "Errors") >= 0, "Errors migration defaults");
+            settings.ErrorsBoardLeftDockEnabled = false;
+            settings.ErrorsBoardLeftDockTabCenterY = 812;
+            settings.ErrorsBoardAutoHideSeconds = 75;
+            settings.ErrorsBoardTransparencyOverridePercent = 35;
+            settings.ErrorsBoardScaleOverridePercent = 115;
+            settings.ErrorsScanIntervalSeconds = 180;
+            settings.ErrorsWindowHours = 48;
+            settings.ErrorsSelfCheckEnabled = false;
+            settings.ErrorsProcessWatchEnabled = false;
+            settings.ErrorsSystemEventEnabled = false;
+            settings.ErrorsProcessWatchList = "Code.exe,C:\\private\\secret.exe,chrome";
+            settings.ErrorsMemoryBaselineMultiplier = 3;
+            settings.ErrorsDiskBurstGib = 8;
+            settings.SaveToPath(path, false);
+            WidgetSettings copy = LoadFromPath(path, false).Clone();
+            AssertLayout(!copy.ErrorsBoardLeftDockEnabled && copy.ErrorsBoardLeftDockTabCenterY == 812 && copy.ErrorsBoardAutoHideSeconds == 75 && copy.ErrorsBoardTransparencyOverridePercent == 35 && copy.ErrorsBoardScaleOverridePercent == 115 && copy.ErrorsScanIntervalSeconds == 180 && copy.ErrorsWindowHours == 48 && !copy.ErrorsSelfCheckEnabled && !copy.ErrorsProcessWatchEnabled && !copy.ErrorsSystemEventEnabled && copy.ErrorsProcessWatchList == "Code,chrome" && copy.ErrorsMemoryBaselineMultiplier == 3 && copy.ErrorsDiskBurstGib == 8, "Errors thirteen-key save/load/clone roundtrip");
+            copy.ErrorsWindowHours = -1; copy.ErrorsScanIntervalSeconds = 1; copy.ErrorsBoardLeftDockTabCenterY = -80;
+            copy.ErrorsMemoryBaselineMultiplier = 999; copy.ErrorsDiskBurstGib = 0; copy.Normalize();
+            AssertLayout(copy.ErrorsWindowHours == 1 && copy.ErrorsScanIntervalSeconds == 30 && copy.ErrorsBoardLeftDockTabCenterY == AutoLeftDockTabCenterY && copy.ErrorsMemoryBaselineMultiplier == 10 && copy.ErrorsDiskBurstGib == 1, "Errors normalization bounds");
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+        Console.WriteLine("Errors settings: PASS all 13 keys, schema110->111, path rejection, bounds");
+    }
+
     private static void RunCodexIqBoardSettingsSelfTest()
     {
         WidgetSettings defaults = CreateDefaults();
@@ -7017,7 +7208,7 @@ internal sealed class WidgetSettings
             defaults.ResetSpeedBoardAutoHideSeconds == DefaultResetSpeedBoardAutoHideSeconds &&
             defaults.ResetSpeedBoardTransparencyOverridePercent == MinWindowTransparencyOverridePercent &&
             defaults.ResetSpeedBoardScaleOverridePercent == MinWindowScaleOverridePercent &&
-            Array.IndexOf(defaults.LeftDockButtonOrder, "ResetSpeed") == defaults.LeftDockButtonOrder.Length - 3,
+            Array.IndexOf(defaults.LeftDockButtonOrder, "ResetSpeed") == defaults.LeftDockButtonOrder.Length - 4,
             "Reset / Speed board defaults should enable an independent sixth dock slot.");
 
         string root = Path.Combine(Path.GetTempPath(), "DesktopCodexAssistant-reset-speed-board-settings-" + Guid.NewGuid().ToString("N"));
@@ -7069,7 +7260,7 @@ internal sealed class WidgetSettings
             defaults.SystemDayBoardScaleOverridePercent == MinWindowScaleOverridePercent &&
             !defaults.SystemDayBoardSmoothingEnabled &&
             defaults.StartupIntroAnimationEnabled &&
-            Array.IndexOf(defaults.LeftDockButtonOrder, "SystemDay") == defaults.LeftDockButtonOrder.Length - 2,
+            Array.IndexOf(defaults.LeftDockButtonOrder, "SystemDay") == defaults.LeftDockButtonOrder.Length - 3,
             "System Day board defaults should enable an independent seventh dock slot with raw (unsmoothed) curves.");
 
         string root = Path.Combine(Path.GetTempPath(), "DesktopCodexAssistant-system-day-board-settings-" + Guid.NewGuid().ToString("N"));
@@ -7130,7 +7321,7 @@ internal sealed class WidgetSettings
             defaults.CaptionsBoardAutoHideSeconds == DefaultCaptionsBoardAutoHideSeconds &&
             defaults.CaptionsBoardTransparencyOverridePercent == MinWindowTransparencyOverridePercent &&
             defaults.CaptionsBoardScaleOverridePercent == MinWindowScaleOverridePercent &&
-            Array.IndexOf(defaults.LeftDockButtonOrder, "Captions") == defaults.LeftDockButtonOrder.Length - 1,
+            Array.IndexOf(defaults.LeftDockButtonOrder, "Captions") == defaults.LeftDockButtonOrder.Length - 2,
             "Captions board defaults should enable an independent eighth dock slot.");
 
         string root = Path.Combine(Path.GetTempPath(), "DesktopCodexAssistant-captions-board-settings-" + Guid.NewGuid().ToString("N"));

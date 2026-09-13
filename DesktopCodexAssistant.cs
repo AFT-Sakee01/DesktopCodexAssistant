@@ -189,6 +189,8 @@ internal static class Program
             return TestRadarDisplayLifecyclePolicy(args);
         }
 
+        if (HasArg(args, "--test-errorsboard-live")) return ErrorsBoardCollector.RunLiveSelfTest();
+
         if (HasArg(args, "--test-operation-panel"))
         {
             return TestOperationPanelPolicy();
@@ -203,6 +205,8 @@ internal static class Program
         {
             return RenderTileColumnSamples(args);
         }
+
+        if (HasArg(args, "--render-errorsboard")) return RenderErrorsBoardSamples(args);
 
         if (HasArg(args, "--render-operation"))
         {
@@ -743,6 +747,7 @@ internal static class Program
 
     private static void OnApplicationThreadException(object sender, ThreadExceptionEventArgs e)
     {
+        Interlocked.Exchange(ref ErrorsRuntimeHealth.LastFatalUtcTicks, DateTime.UtcNow.Ticks);
         Logger.Error(e == null || e.Exception == null
             ? new InvalidOperationException("UI thread raised an unhandled exception without an exception object.")
             : e.Exception);
@@ -750,6 +755,7 @@ internal static class Program
 
     private static void OnCurrentDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
     {
+        Interlocked.Exchange(ref ErrorsRuntimeHealth.LastFatalUtcTicks, DateTime.UtcNow.Ticks);
         Exception exception = e == null ? null : e.ExceptionObject as Exception;
         if (exception == null)
         {
@@ -1268,6 +1274,32 @@ internal static class Program
 
             MetricTileForm.RenderSamples(outputDir);
             Console.WriteLine("Rendered metric tile column samples to " + Path.GetFullPath(outputDir));
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.ToString());
+            LogException(ex);
+            return 1;
+        }
+    }
+
+    private static int RenderErrorsBoardSamples(string[] args)
+    {
+        NativeMethods.AttachToParentConsole();
+        try
+        {
+            NativeMethods.TrySetDpiAware();
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            string outputDir = GetStringArg(args, "--out");
+            if (string.IsNullOrEmpty(outputDir))
+            {
+                outputDir = ".";
+            }
+
+            ErrorsBoardForm.RenderSamples(outputDir);
+            Console.WriteLine("Rendered errors board samples to " + Path.GetFullPath(outputDir));
             return 0;
         }
         catch (Exception ex)
@@ -1870,6 +1902,8 @@ internal static class Program
             OperationForm.RunSelfTest();
             WorkBoardComposer.RunSelfTest();
             CodexIqBoardForm.RunSelfTest();
+            ErrorsBoardForm.RunSelfTest();
+            ErrorsBoardCollector.RunSelfTest();
             ResetSpeedBoardForm.RunSelfTest();
             SystemDayHistoryStore.RunSelfTest();
             SystemDayBoardForm.RunSelfTest();

@@ -24,7 +24,24 @@ internal static class CaptionBridgeClient
     }
     internal static BridgeSnapshot Request(BridgeRequest request)
     {
-        BridgeSnapshot reply = BridgeProtocol.Send(request);
+        BridgeSnapshot reply;
+        try { reply = BridgeProtocol.Send(request); }
+        catch
+        {
+            Interlocked.CompareExchange(ref ErrorsRuntimeHealth.BridgeDisconnectedUtcTicks, DateTime.UtcNow.Ticks, 0);
+            Interlocked.Increment(ref ErrorsRuntimeHealth.BridgeFailures);
+            throw;
+        }
+        if (reply.ok)
+        {
+            Interlocked.Exchange(ref ErrorsRuntimeHealth.BridgeDisconnectedUtcTicks, 0);
+            Interlocked.Exchange(ref ErrorsRuntimeHealth.BridgeFailures, 0);
+        }
+        else
+        {
+            Interlocked.CompareExchange(ref ErrorsRuntimeHealth.BridgeDisconnectedUtcTicks, DateTime.UtcNow.Ticks, 0);
+            Interlocked.Increment(ref ErrorsRuntimeHealth.BridgeFailures);
+        }
         if (reply.ok && reply.session != null) lock (Gate) { latest = reply; updatedUtc = DateTime.UtcNow; }
         return reply;
     }

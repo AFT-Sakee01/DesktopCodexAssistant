@@ -18,6 +18,7 @@ internal static class ClaudeCodeUsageScheduler
     private static DateTime nextRefreshUtc = DateTime.MinValue;
     private static string pendingTrigger = "首次刷新";
     private static bool expectedCredentialMissCompletionLogged;
+    internal static int ErrorsConsecutiveFailures;
     private static string lastErrorCode = string.Empty;
 
     public static bool IsRequestRunning
@@ -150,6 +151,7 @@ internal static class ClaudeCodeUsageScheduler
             nextRefreshUtc = nextUtc;
             runningTask = null;
             JoinedConsumers.Clear();
+            System.Threading.Interlocked.Exchange(ref ErrorsConsecutiveFailures, result.Success ? 0 : Math.Min(1000, ErrorsConsecutiveFailures + 1));
             lastErrorCode = result.Success ? string.Empty : (result.ErrorCode ?? string.Empty);
         }
 

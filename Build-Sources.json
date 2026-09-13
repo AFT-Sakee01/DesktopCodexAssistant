@@ -152,6 +152,15 @@
     "Core/CaptionsBoardForm.Commands.cs",
     "Core/AntigravityQuotaMonitor.cs",
     "Core/AntigravityQuotaSelfTest.cs",
-    "Core/MetricTileExpandForm.Antigravity.cs"
+    "Core/MetricTileExpandForm.Antigravity.cs",
+    "Core/ErrorsBoardCollector.cs",
+    "Core/ErrorsBoardForm.Layout.cs",
+    "Core/ErrorsBoardForm.RenderSample.cs",
+    "Core/ErrorsBoardForm.cs",
+    "Core/ErrorsBoardSnapshot.cs",
+    "Core/ErrorsProcessWatchCollector.cs",
+    "Core/ErrorsSelfCheckCollector.cs",
+    "Core/ErrorsSystemEventCollector.cs",
+    "Core/OperationForm.ErrorsBoard.cs"
   ]
 }

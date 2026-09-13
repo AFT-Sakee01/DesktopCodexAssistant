@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -30,6 +30,8 @@ internal static class BurnInProtection
     public const int GuardBoardDockTabSalt = 59;
     public const int MetricTileColumnSalt = 61;
     public const int MetricTileExpandSalt = 67;
+    public const int ErrorsBoardSalt = 127;
+    public const int ErrorsBoardDockTabSalt = 131;
     public const int CodexIqBoardSalt = 71;
     public const int CodexIqBoardDockTabSalt = 79;
     public const int LeftDockButtonColumnSalt = 83;

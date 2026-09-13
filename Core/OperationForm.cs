@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -191,6 +191,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
         DisposeSpecBoardForm();
         DisposeGuardBoardForm();
         DisposeCodexIqBoardForm();
+        DisposeErrorsBoardForm();
         DisposeResetSpeedBoardForm();
         DisposeSystemDayBoardForm();
         DisposeCaptionsBoardForm();
@@ -303,6 +304,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
         EnsureGuardBoardForm();
 
         EnsureCodexIqBoardForm();
+        EnsureErrorsBoardForm();
         EnsureResetSpeedBoardForm();
         EnsureSystemDayBoardForm();
         EnsureCaptionsBoardForm();
@@ -415,6 +417,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
 
         SetGuardBoardHiddenForFullscreen(hidden);
         SetCodexIqBoardHiddenForFullscreen(hidden);
+        SetErrorsBoardHiddenForFullscreen(hidden);
         SetResetSpeedBoardHiddenForFullscreen(hidden);
         SetSystemDayBoardHiddenForFullscreen(hidden);
         SetCaptionsBoardHiddenForFullscreen(hidden);
@@ -431,6 +434,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
 
         RecoverGuardBoardAfterDisplayResume();
         RecoverCodexIqBoardAfterDisplayResume();
+        RecoverErrorsBoardAfterDisplayResume();
         RecoverResetSpeedBoardAfterDisplayResume();
         RecoverSystemDayBoardAfterDisplayResume();
         RecoverCaptionsBoardAfterDisplayResume();
@@ -452,6 +456,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
 
         PrepareGuardBoardForDisplaySuspend();
         PrepareCodexIqBoardForDisplaySuspend();
+        PrepareErrorsBoardForDisplaySuspend();
         PrepareResetSpeedBoardForDisplaySuspend();
         PrepareSystemDayBoardForDisplaySuspend();
         PrepareCaptionsBoardForDisplaySuspend();
@@ -1828,14 +1833,18 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
             new string[] { "Vendor", "Name", "Version" });
 
         bool asus = false;
+        bool calibrated = false;
         bool zenbook = false;
         for (int i = 0; i < values.Count; i++)
         {
             string value = values[i];
+            calibrated |= value.IndexOf("UX3407N", StringComparison.OrdinalIgnoreCase) >= 0 || value.IndexOf("UX3607O", StringComparison.OrdinalIgnoreCase) >= 0;
             asus |= IsAsusHardwareName(value);
             zenbook |= IsZenbookHardwareName(value);
         }
 
+        ErrorsRuntimeHealth.DeviceKnown = values.Count > 0;
+        ErrorsRuntimeHealth.DeviceSupported = asus && calibrated;
         return asus && zenbook;
     }
 
