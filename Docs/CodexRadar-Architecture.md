@@ -1,6 +1,6 @@
 # Codex / Claude Radar 数据所有者架构
 
-适用版本：2.0.0.54
+适用版本：2.0.0.99
 
 本文说明 `CodexRadarForm` 作为永久 headless owner 时的 Codex 公共 Radar、Codex/Claude 官方额度、服务健康、任务状态和只读投影。
 
@@ -273,4 +273,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-Arm64.ps1 -OutputPat
 .\_build\DesktopCodexAssistant-arm64-test.exe --balances
 ```
 
-验收重点是：owner 始终隐藏、Start/Stop 完整、两套额度与四条趋势历史按 family/window 隔离、重置与速蹬投影无同步 I/O、Codex/CLD 展开窗给出 5 小时和周额度的耗尽/重置判断、Codex 第六 board 提供 7 天历史/重置/速蹬/重置卡及两条 Radar 重置判断、CLD 仍只使用官方额度源、DeepSeek 服务健康与账户余额严格分离、`--balances` 只返回同实例快照且不触发网络/凭据读取、Key 只以 DPAPI 密文落盘，以及 11 tile / 7 dock 布局完整。
+验收重点是：owner 始终隐藏、Start/Stop 完整、两套额度与四条趋势历史按 family/window 隔离、重置与速蹬投影无同步 I/O、Codex/CLD 展开窗给出 5 小时和周额度的耗尽/重置判断、Codex 第六 board 提供 7 天历史/重置/速蹬/重置卡及两条 Radar 重置判断、CLD 仍只使用官方额度源、DeepSeek 服务健康与账户余额严格分离、`--balances` 只返回同实例快照且不触发网络/凭据读取、Key 只以 DPAPI 密文落盘，以及 13 tile / 7 dock 布局完整。
+
+## Antigravity 本地额度
+
+`Core/AntigravityQuotaMonitor.cs` 的 reader 只查询当前 Windows 用户的 Antigravity `language_server`。WMI 识别进程路径与用户 SID；`GetExtendedTcpTable` 限定该 PID 的 IPv4 loopback 监听端口；多个候选拒绝选择，避免跨账户混用。POST 只访问 `https://127.0.0.1:<动态端口>/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary`，禁用代理与重定向；自签证书例外仅绑定这一请求，不改全局证书校验。CSRF token 仅在请求内存中使用，不记录命令行、响应正文、账户及对话。
+
+`Parse` 以 bucket ID 和 window 类型映射 `gemini-5h`、`gemini-weekly`、`3p-5h`、`3p-weekly`，支持 response 包装与直接 groups；未知桶忽略、重复桶拒绝、缺失/越界数字保留 unknown，0 保留真实耗尽语义，UTC reset 独立可空。当前只消费 quota summary，不使用模型可用性或旧接口值补齐。一次响应原子替换两个池，失败清空为 unknown，不持久化额度或账号。
+
+headless Radar 的既有调度 tick 驱动独立 `AntigravityQuotaMonitor`；发布经 `OwnerOperationGeneration.TryExecuteCurrent`，挂起/停止后的迟到响应无法提交。`WidgetForm.BuildMetricTileFeed`、余额管道与设置无读数提示只消费克隆快照；Antigravity 的 GPT/CLD 池与 Claude Code 和 Codex family 保持隔离。
+
+`--antigravity-quota` 一次性读取本地接口，无需 DCA 驻留；stdout 单行 JSON 含 provider、unit、connected、refreshing、error_code、source、source_updated_at_utc，以及 gemini/claude_gpt 各自的 five_hour/weekly。每个窗口含 known、remaining_percent、reset_at_utc。查询成功退出 0，未启动/不可读取退出 2；未知值为 null。现有 `--balances` 在 schema 1 追加 antigravity 同结构字段，仍仅从当前用户管道读取驻留缓存，不触发请求。

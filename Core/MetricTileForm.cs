@@ -27,7 +27,7 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
     internal const int TileLogicalRadius = 10;
     // A normal work area that can provide this many pixels per enabled tile never degrades below a
     // comfortably clickable target. Smaller values are only possible when fitting every enabled
-    // tile is mathematically impossible at 24 px (for example eleven tiles in a 200 px work area).
+    // tile is mathematically impossible at 24 px (for example thirteen tiles in a 200 px work area).
     internal const int MinimumComfortableAutoTilePixels = 24;
 
     private const int HoverPollIntervalMs = 120;
@@ -232,8 +232,8 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
     }
 
     // Default placement when a tile has no stored position: the right-edge column, derived from the
-    // live work area so a fresh install is tidy at any resolution. All ten retained tiles are always
-    // enabled; visibility policy may still temporarily hide an individual window.
+    // live work area so a fresh install is tidy at any resolution. Saved per-module visibility
+    // filters the automatic column independently of temporary fullscreen/suspend state.
     internal static bool IsTileEnabled(WidgetSettings settings, int index)
     {
         if (settings == null || index < 0 || index >= MetricTileModel.AllOrder.Length)
@@ -241,11 +241,10 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
             return false;
         }
 
-        return true;
+        return !settings.IsColumnModuleHidden(false, MetricTileModel.AllOrder[index].ToString());
     }
 
-    // The order helper remains shared by automatic placement and user ordering; convergence makes
-    // all ten slots permanently active.
+    // Automatic placement and settings ordering share the same visible-ID filter.
     internal static Point GetAutoTileLocation(WidgetSettings settings, int index)
     {
         if (settings != null && settings.RightTileAutoArrangeEnabled && IsTileEnabled(settings, index))
@@ -1484,7 +1483,7 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
         extremeGap.MainWidgetTileLargeModeEnabled = true;
         extremeGap.RightTileButtonGapPixels = WidgetSettings.MaxColumnButtonGapPixels;
         extremeGap.RightTileGroupOffsetY = 0;
-        Rectangle gapLimitedWorkArea = new Rectangle(100, 50, 320, 1370);
+        Rectangle gapLimitedWorkArea = new Rectangle(100, 50, 320, MetricTileModel.AllTileCount * TileLargePixels + (MetricTileModel.AllTileCount - 1) * 5);
         Rectangle[] gapLimitedBounds = ResolveAutoTileBounds(extremeGap, gapLimitedWorkArea);
         AssertAutoColumnReachable(extremeGap, gapLimitedWorkArea, "large/extreme-gap auto column");
         if (gapLimitedBounds[0].Width != TileLargePixels ||
@@ -1498,7 +1497,7 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
 
         // On a genuinely short work area even zero gap cannot fit 120 px. The resolver therefore
         // picks the largest common square (26 px here), which is still a practical pointer target.
-        Rectangle shortWorkArea = new Rectangle(-640, 30, 320, 286);
+        Rectangle shortWorkArea = new Rectangle(-640, 30, 320, MetricTileModel.AllTileCount * 26);
         Rectangle[] shortBounds = ResolveAutoTileBounds(extremeGap, shortWorkArea);
         AssertAutoColumnReachable(extremeGap, shortWorkArea, "short-screen large-mode auto column");
         if (shortBounds[0].Width != 26 ||
@@ -1567,18 +1566,18 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
         }
 
         // Presentation modes were retired: every metric and Radar tile is now part of the single
-        // canonical eleven-tile column.
+        // canonical thirteen-tile column.
         WidgetSettings canonical = WidgetSettings.CreateDefaults();
         canonical.Normalize();
         for (int i = 0; i < MetricTileModel.AllTileCount; i++)
         {
             if (!IsTileEnabled(canonical, i))
             {
-                throw new InvalidOperationException("All eleven canonical metric tiles must remain enabled.");
+                throw new InvalidOperationException("All thirteen canonical metric tiles must remain enabled.");
             }
         }
 
-        Console.WriteLine("Metric tile window: PASS consistent sizing, short-screen fallback, group burn-in, two-level ring/text protection, custom auto column, per-tile placement, hover isolation, fixed eleven-tile surface");
+        Console.WriteLine("Metric tile window: PASS consistent sizing, short-screen fallback, group burn-in, two-level ring/text protection, custom auto column, per-tile placement, hover isolation, fixed thirteen-tile surface");
     }
 }
 

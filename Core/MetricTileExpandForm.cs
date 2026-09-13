@@ -9,7 +9,7 @@ using System.Windows.Forms;
 // settings are migrated from the retired Codex Radar geometry and it pops out to the LEFT of
 // the column so it never covers the tiles the cursor is tracking.
 //
-// One window is reused for all eleven tiles: the metric only changes which content renderer runs, so
+// One window is reused for all thirteen tiles: the metric only changes which content renderer runs, so
 // there is a single layered surface, a single burn-in slot and no per-tile window lifecycle. It
 // samples nothing — WidgetForm pushes the same MetricTileFeed the column renders from.
 internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
@@ -238,6 +238,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         }
 
         this.displaySuspended = suspended;
+        this.antigravityFonts.Dispose();
         if (suspended)
         {
             HidePanel();
@@ -287,6 +288,8 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
             case MetricTileId.Power: DrawPower(g, content, accent); break;
             case MetricTileId.CodexQuota: DrawRadarQuota(g, content, accent, false); break;
             case MetricTileId.ClaudeQuota: DrawRadarQuota(g, content, accent, true); break;
+            case MetricTileId.AntigravityGeminiQuota: DrawAntigravityQuota(g, content, accent, true); break;
+            case MetricTileId.AntigravityClaudeGptQuota: DrawAntigravityQuota(g, content, accent, false); break;
             case MetricTileId.DeepSeekQuota: DrawDeepSeekBalance(g, content, accent); break;
             default: DrawGuard(g, content, accent); break;
         }

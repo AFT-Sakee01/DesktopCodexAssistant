@@ -846,12 +846,14 @@ internal sealed class GlobalLayoutEditorForm : Form
             "MetricTile.Guard",
             "MetricTile.CodexQuota",
             "MetricTile.ClaudeQuota",
-            "MetricTile.DeepSeekQuota"
+            "MetricTile.DeepSeekQuota",
+            "MetricTile.AntigravityGeminiQuota",
+            "MetricTile.AntigravityClaudeGptQuota"
         };
         if (!HaveSameSurfaceIds(edgeIds, expectedIds))
         {
             throw new InvalidOperationException(
-                "Global layout editor must expose the exact canonical 19-surface plan: Operation, seven dock tabs, and eleven tiles.");
+                "Global layout editor must expose the exact canonical 21-surface plan: Operation, seven dock tabs, and thirteen tiles.");
         }
 
         edge.VisibilityMode = WidgetVisibilityMode.HideWhenOverlapped;
@@ -877,7 +879,7 @@ internal sealed class GlobalLayoutEditorForm : Form
             throw new InvalidOperationException("Global layout editor manual left-tab coordinate self-test failed.");
         }
 
-        Console.WriteLine("Global layout editor surface policy: PASS structural filtering, 11 tiles, eight tabs, and group drag");
+        Console.WriteLine("Global layout editor surface policy: PASS structural filtering, 13 tiles, seven tabs, and group drag");
     }
 
     private static bool HaveSameSurfaceIds(List<string> a, List<string> b)

@@ -4,7 +4,7 @@ using System.Drawing;
 using System.Windows.Forms;
 
 // Host side of the only retained metric presentation. WidgetForm stays hidden as the lifecycle and
-// sampler owner; the same per-tick snapshot is pushed into all eleven tiles and the active expand panel.
+// sampler owner; the same per-tick snapshot is pushed into all thirteen tiles and the active expand panel.
 // Nothing here starts a data timer — each tile's own hover poll is the only extra clock.
 internal sealed partial class WidgetForm
 {
@@ -99,6 +99,7 @@ internal sealed partial class WidgetForm
             tile.SetHiddenForFullscreen(hide);
             if (hide)
             {
+                if (this.hoveredMetricTileIndex == i) HideMetricTileExpand();
                 continue;
             }
 
@@ -209,6 +210,7 @@ internal sealed partial class WidgetForm
             }
         }
 
+        feed.AntigravityQuota = AntigravityQuotaMonitor.GetSnapshot();
         feed.DeepSeekBalance = DeepSeekBalanceMonitor.GetSnapshot();
         feed.DeepSeekService = DeepSeekServiceMonitor.GetSnapshot();
         feed.QuotaEasterEgg = this.quotaEasterEggTracker.Update(
@@ -241,6 +243,15 @@ internal sealed partial class WidgetForm
             }
 
             tile.UpdateFeed(feed);
+        }
+
+        // Existing UI-thread feed cadence also updates settings hints. All-hidden columns still
+        // need cached availability so users can see when a hidden provider has recovered.
+        Win11SettingsForm settingsWindow = this.settingsForm as Win11SettingsForm;
+        if (settingsWindow != null && !settingsWindow.IsDisposed && settingsWindow.Visible)
+        {
+            if (feed == null) feed = BuildMetricTileFeed();
+            settingsWindow.UpdateQuotaReadings(feed);
         }
 
         if (feed != null &&

@@ -218,6 +218,17 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         }
 
         int delta = unchecked((short)((long)m.WParam >> 16));
+        // A module list owns wheel input under its pointer, including at its boundary; bubbling
+        // to the page would move the fixed action bar away during repeated sorting operations.
+        foreach (string name in new string[] { "LeftDockButtonOrder", "RightTileButtonOrder" })
+        {
+            SettingEditor editor;
+            if (this.editors.TryGetValue(name, out editor))
+            {
+                ColumnOrderEditorControl column = editor.Control as ColumnOrderEditorControl;
+                if (column != null && column.HandleListWheel(Cursor.Position, delta)) return true;
+            }
+        }
         FluentScrollPanel page = GetSelectedScrollPage();
         return page != null && page.ScrollByMouseWheelDelta(delta);
     }
@@ -1932,6 +1943,32 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         }
     }
 
+    internal void UpdateQuotaReadings(MetricTileFeed feed)
+    {
+        SettingEditor editor;
+        if (this.editors.TryGetValue("RightTileButtonOrder", out editor))
+        {
+            ColumnOrderEditorControl column = editor.Control as ColumnOrderEditorControl;
+            if (column != null) column.UpdateQuotaReadings(feed);
+        }
+    }
+
+    internal static bool IsQuotaReadingMissing(string id, MetricTileFeed feed)
+    {
+        MetricTileId tile;
+        if (!Enum.TryParse<MetricTileId>(id, true, out tile) || !MetricTileModel.IsRadarTile(tile)) return false;
+        if (feed == null) return true;
+        if (tile == MetricTileId.CodexQuota) return feed.CodexRadar == null || !feed.CodexRadar.QuotaKnown;
+        if (tile == MetricTileId.ClaudeQuota) return feed.ClaudeRadar == null || !feed.ClaudeRadar.QuotaKnown;
+        if (tile == MetricTileId.DeepSeekQuota) return feed.DeepSeekBalance == null || !feed.DeepSeekBalance.Known;
+        AntigravityQuotaSnapshot quota = feed.AntigravityQuota;
+        if (quota == null) return true;
+        AntigravityQuotaPool pool = tile == MetricTileId.AntigravityGeminiQuota ? quota.Gemini : quota.ClaudeGpt;
+        // A zero balance is a real reading. One known quota window is enough to keep a partial
+        // provider useful; service connectivity or a reset timestamp alone is not a quota value.
+        return pool == null || (!pool.FiveHour.RemainingPercent.HasValue && !pool.Weekly.RemainingPercent.HasValue);
+    }
+
     // ── Settings I/O ─────────────────────────────────────────────────────
     private void LoadSettings(WidgetSettings settings)
     {
@@ -1947,6 +1984,8 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
 
                 object value = editor.Property.GetValue(settings, null);
                 SetEditorValue(editor, value);
+                ColumnOrderEditorControl column = editor.Control as ColumnOrderEditorControl;
+                if (column != null) column.LoadVisibility(settings);
             }
         }
         finally
@@ -2057,7 +2096,9 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             {
                 // A disabled editor remains visible so users can understand the master/subordinate
                 // relationship, but it cannot accept changes that have no runtime effect.
-                dependent.Control.Enabled = enabled;
+                ColumnOrderEditorControl column = dependent.Control as ColumnOrderEditorControl;
+                if (column != null) column.SetReorderEnabled(enabled);
+                else dependent.Control.Enabled = enabled;
             }
         }
     }
@@ -2076,6 +2117,8 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             if (value != null)
             {
                 editor.Property.SetValue(settings, value, null);
+                ColumnOrderEditorControl column = editor.Control as ColumnOrderEditorControl;
+                if (column != null) column.SaveVisibility(settings);
             }
         }
 
@@ -3076,8 +3119,32 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         form.Location = new Point(-40000, -40000);
     }
 
+    private static void VerifyQuotaReadingHints()
+    {
+        MetricTileFeed feed = new MetricTileFeed();
+        foreach (string id in WidgetSettings.MetricTileIds)
+        {
+            MetricTileId tile;
+            bool quota = Enum.TryParse<MetricTileId>(id, out tile) && MetricTileModel.IsRadarTile(tile);
+            if (IsQuotaReadingMissing(id, feed) != quota) throw new InvalidOperationException("Unknown quota hint identity: " + id);
+        }
+        feed.CodexRadar = new RadarTileSnapshot { QuotaKnown = true, WeeklyPercent = 0, FiveHourPercent = 0 };
+        feed.ClaudeRadar = new RadarTileSnapshot { QuotaKnown = true, WeeklyPercent = 0, FiveHourPercent = 0 };
+        feed.DeepSeekBalance = new DeepSeekBalanceSnapshot { Known = true, Balance = 0 };
+        feed.AntigravityQuota = new AntigravityQuotaSnapshot();
+        feed.AntigravityQuota.Gemini.FiveHour.RemainingPercent = 0;
+        feed.AntigravityQuota.ClaudeGpt.Weekly.RemainingPercent = 0;
+        foreach (string id in WidgetSettings.MetricTileIds)
+            if (IsQuotaReadingMissing(id, feed)) throw new InvalidOperationException("Known zero/partial quota treated as missing: " + id);
+        feed.AntigravityQuota.Gemini.FiveHour.RemainingPercent = null;
+        if (!IsQuotaReadingMissing("AntigravityGeminiQuota", feed) || IsQuotaReadingMissing("AntigravityClaudeGptQuota", feed))
+            throw new InvalidOperationException("Independent quota pool hint failed.");
+        Console.WriteLine("Settings quota hints: PASS unknown, known zero, partial quota and independent pools");
+    }
+
     internal static void RunSettingsBindingSelfTest()
     {
+        VerifyQuotaReadingHints();
         VerifySettingsWindowActivationPolicy();
         VerifyUnsavedPreviewConsumePolicy();
         VerifyClaudeSetupTokenStoragePolicy();
@@ -3394,9 +3461,10 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         {
             SettingEditor editor = this.editors[orderNames[i]];
             string[] original = (string[])editor.Property.GetValue(this.baseline, null);
-            string[] reversed = i == 0
-                ? new string[] { "SystemDay", "ResetSpeed", "CodexIq", "Guard", "SpecBoard", "Network", "Captions" }
-                : new string[] { "DeepSeekQuota", "ClaudeQuota", "CodexQuota", "Guard", "Power", "Npu", "Gpu", "Network", "Disk", "Memory", "Cpu" };
+            for (int pageIndex = 0; pageIndex < this.pages.Count; pageIndex++)
+                if (this.pages[pageIndex].Editors.Contains(editor)) SelectPage(pageIndex);
+            string[] reversed = (string[])(i == 0 ? WidgetSettings.DefaultLeftDockButtonOrder : WidgetSettings.DefaultRightTileButtonOrder).Clone();
+            Array.Reverse(reversed);
             SetEditorValue(editor, reversed);
             string[] actual = GetEditorValue(editor) as string[];
             if (actual == null || actual.Length != reversed.Length || object.ReferenceEquals(actual, reversed))
@@ -3447,6 +3515,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             int originalWidth = orderControl.Width;
             orderControl.Width = 320;
             orderControl.VerifyRowsFitForSelfTest();
+            orderControl.VerifyInteractionForSelfTest();
             orderControl.Width = originalWidth;
 
             SetEditorValue(editor, original);
@@ -3581,7 +3650,8 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         bool original = toggle.Checked;
         toggle.SetCheckedSilent(false);
         RefreshColumnArrangementEditorEnabledStates();
-        if (dependentEditor.Control.Enabled)
+        ColumnOrderEditorControl column = dependentEditor.Control as ColumnOrderEditorControl;
+        if (column != null ? column.ReorderEnabledForSelfTest : dependentEditor.Control.Enabled)
         {
             throw new InvalidOperationException("WinUI column subordinate editor must disable with auto arrange: " + dependentName);
         }
@@ -3866,6 +3936,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
     private static Dictionary<string, string> CreateSettingsUiBindingExemptions()
     {
         Dictionary<string, string> exemptions = new Dictionary<string, string>(StringComparer.Ordinal);
+        AddSettingsUiBindingExemptions(exemptions, "per-module visibility edited by the column order rows", new string[] { "LeftDockHiddenIds", "RightTileHiddenIds" });
         AddSettingsUiBindingExemptions(exemptions, "retired external translator display flags retained only for INI compatibility; DCA-Livetranslator owns its own windows", new string[]
         {
             "TranslatorOverlayAutoOpenEnabled", "LiveCaptionsAutoHideEnabled"
@@ -4198,11 +4269,11 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "UnifiedColumnSpacingEnabled", "统一间距模式" },
         { "UnifiedColumnSpacingPercent", "统一间距" },
         { "LeftDockAutoArrangeEnabled", "自动排列左侧面板列" },
-        { "LeftDockButtonOrder", "左侧按钮顺序" },
+        { "LeftDockButtonOrder", "左侧模块排序与显示" },
         { "LeftDockButtonGapPixels", "左侧按钮分布间距（0–100）" },
         { "LeftDockGroupOffsetY", "左侧整列上下位置" },
         { "RightTileAutoArrangeEnabled", "自动排列右侧磁贴列" },
-        { "RightTileButtonOrder", "右侧磁贴顺序" },
+        { "RightTileButtonOrder", "右侧模块排序与显示" },
         { "RightTileButtonGapPixels", "右侧磁贴分布间距（0–100）" },
         { "RightTileGroupOffsetY", "右侧整列上下位置" },
         { "RightTileMouseClickThroughEnabled", "右侧窗口鼠标穿透" },
@@ -4400,11 +4471,11 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "UnifiedColumnSpacingEnabled", "开启后左右两列共用下面这一个间距：占用高度较小的一侧自动加大自己的间距向较大的一侧看齐，两列的最上端与最下端在 1 像素舍入误差内对齐。这个模式下左右各自的间距与整列偏移由程序解算，设置项随之置灰；开启时会自动打开两侧自动排列。" },
         { "UnifiedColumnSpacingPercent", "两列共同使用的间距百分比：0 表示窗格互相贴紧，100 表示把该列可用的纵向空白全部摊开。较高的一列按这个值排布，较矮的一列在此基础上只增不减地补足高度差。" },
         { "LeftDockAutoArrangeEnabled", "开启后按下方顺序和分布间距自动排列固定七个左侧梯形按钮；关闭后保留全局编辑器写入的单项位置。" },
-        { "LeftDockButtonOrder", "用上下箭头调整 Network、Spec、Codex Task、GUARD、Codex IQ、重置/速蹬与系统日记七个固定按钮的排列顺序。" },
+        { "LeftDockButtonOrder", "点击模块名称选中，再用顶部按钮上移、下移、置顶或置底；每行可独立隐藏或恢复显示。默认顺序只重置排序。" },
         { "LeftDockButtonGapPixels", "可拖动滑块或直接输入 0–100；0 让按钮紧挨，100 让整列从工作区顶部到底部均匀分布，中间值按比例展开。" },
         { "LeftDockGroupOffsetY", "把全部左侧按钮视为一个整体，相对屏幕垂直居中位置上下移动；0 为居中，负值向上。" },
         { "RightTileAutoArrangeEnabled", "开启后按下方顺序和分布间距自动排列固定十一枚右缘磁贴；关闭后保留全局编辑器写入的单项位置。" },
-        { "RightTileButtonOrder", "用上下箭头调整 CPU、内存、磁盘、网络、GPU、NPU、功耗、GUARD、Codex、Claude 与 DeepSeek 十一枚磁贴的顺序。" },
+        { "RightTileButtonOrder", "点击模块名称选中，再用顶部按钮移动；每行可独立隐藏或恢复显示。隐藏项保留顺序，自动排列跳过隐藏项。" },
         { "RightTileButtonGapPixels", "可拖动滑块或直接输入 0–100；0 让磁贴紧挨，100 让整列从工作区顶部到底部均匀分布，中间值按比例展开。" },
         { "RightTileGroupOffsetY", "把全部右侧方块窗口视为一个整体，相对屏幕垂直居中位置上下移动；0 为居中，正值向下。" },
         { "RightTileMouseClickThroughEnabled", "开启后十一枚右侧小窗和悬停展开面板都不拦截鼠标点击；悬停展开仍由光标位置轮询工作。" },
@@ -4478,333 +4549,276 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
     // ═════════════════════════════════════════════════════════════════════
 
     // ── ColumnOrderEditorControl ─────────────────────────────────────────
-    // A compact "rail composer" for the two edge columns. Stable ids are kept in settings while
-    // the visible label and accent mirror the actual surface, so renaming UI copy cannot corrupt a
-    // saved order. Up/down buttons are used instead of drag/drop because the settings page itself is
-    // scrollable and pointer capture would otherwise fight vertical page scrolling.
+    // Selection stays attached to a stable ID. Fixed toolbar buttons never swap targets under
+    // the pointer after a move; rows remain reachable even when their desktop surface is hidden.
     private sealed class ColumnOrderEditorControl : Panel
     {
-        private const int RowGap = 6;
-
+        private const int RowGap = 4;
         private readonly bool leftColumn;
         private readonly Font rowFont;
         private readonly string[] allowedIds;
         private readonly int rowHeight;
-        private readonly Dictionary<string, ColumnOrderRowState> rowStates;
+        private readonly Dictionary<string, Panel> rows = new Dictionary<string, Panel>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> visibilityButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private MetricTileFeed quotaFeed;
+        private readonly FluentScrollPanel rowHost = new FluentScrollPanel();
+        private bool arrangingRows;
+        private readonly List<Button> actions = new List<Button>();
         private string[] order;
-
+        private string selectedId;
+        private bool reorderEnabled = true;
         public event EventHandler ValueChanged;
 
         public ColumnOrderEditorControl(bool leftColumn, Font rowFont)
         {
             this.leftColumn = leftColumn;
             this.rowFont = rowFont;
-            this.allowedIds = leftColumn
-                ? new string[] { "Network", "SpecBoard", "Guard", "CodexIq", "ResetSpeed", "SystemDay", "Captions" }
-                : (string[])WidgetSettings.MetricTileIds.Clone();
-            this.rowStates = new Dictionary<string, ColumnOrderRowState>(StringComparer.OrdinalIgnoreCase);
+            this.allowedIds = (string[])(leftColumn ? WidgetSettings.DefaultLeftDockButtonOrder : WidgetSettings.DefaultRightTileButtonOrder).Clone();
             this.order = (string[])this.allowedIds.Clone();
-            this.rowHeight = Math.Max(42, GetSingleLineHeight(rowFont, 4) + 12);
-            this.BackColor = Color.Transparent;
+            this.selectedId = this.order[0];
+            this.rowHeight = Math.Max(38, GetSingleLineHeight(rowFont, 4) + 12);
             this.Width = 560;
-            this.Height = this.allowedIds.Length * this.rowHeight + Math.Max(0, this.allowedIds.Length - 1) * RowGap;
-            this.SetStyle(
-                ControlStyles.AllPaintingInWmPaint |
-                ControlStyles.OptimizedDoubleBuffer |
-                ControlStyles.ResizeRedraw,
-                true);
-            BuildRows();
-        }
-
-        public string[] GetOrder()
-        {
-            return (string[])this.order.Clone();
-        }
-
-        public void SetOrderSilent(string[] value)
-        {
-            this.order = NormalizeOrder(value);
-            LayoutRows();
-        }
-
-        protected override void OnResize(EventArgs eventargs)
-        {
-            base.OnResize(eventargs);
-            LayoutRows();
-        }
-
-        private string[] NormalizeOrder(string[] value)
-        {
-            List<string> normalized = new List<string>(this.allowedIds.Length);
-            if (value != null)
+            this.Height = 8 * (this.rowHeight + RowGap);
+            this.Controls.Add(this.rowHost);
+            this.BackColor = Color.Transparent;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+            AddAction("上移", delegate { MoveItem(this.selectedId, -1); });
+            AddAction("下移", delegate { MoveItem(this.selectedId, 1); });
+            AddAction("置顶", delegate { MoveTo(this.selectedId, 0); });
+            AddAction("置底", delegate { MoveTo(this.selectedId, this.order.Length - 1); });
+            AddAction("默认顺序", delegate { this.order = (string[])this.allowedIds.Clone(); Changed(); });
+            foreach (string id in this.allowedIds)
             {
-                for (int i = 0; i < value.Length; i++)
+                string rowId = id;
+                Panel row = new Panel { Height = this.rowHeight, AccessibleName = GetItemLabel(id) + " 排序项", TabStop = true };
+                Label name = new Label { Font = rowFont, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Cursor = Cursors.Hand };
+                name.Text = GetItemLabel(id);
+                name.ForeColor = GetItemAccent(id);
+                name.Click += delegate { SelectItem(rowId); };
+                row.Click += delegate { SelectItem(rowId); };
+                row.Enter += delegate { SelectItem(rowId); };
+                row.KeyDown += delegate(object sender, KeyEventArgs e)
                 {
-                    string canonical = FindCanonicalId(value[i]);
-                    if (canonical.Length > 0 && !ContainsId(normalized, canonical))
+                    if (e.Control && (e.KeyCode == Keys.Up || e.KeyCode == Keys.Down))
                     {
-                        normalized.Add(canonical);
+                        MoveItem(rowId, e.KeyCode == Keys.Up ? -1 : 1);
+                        e.Handled = true;
+                        e.SuppressKeyPress = true;
                     }
-                }
+                };
+                Button visibility = NewButton("隐藏");
+                visibility.Click += delegate { ToggleHidden(rowId); };
+                row.Controls.Add(name);
+                row.Controls.Add(visibility);
+                Label hint = new Label { Font = rowFont, ForeColor = DesignTokens.Colors.Warning, TextAlign = ContentAlignment.MiddleLeft };
+                row.Controls.Add(hint);
+                this.rows.Add(id, row);
+                this.visibilityButtons.Add(id, visibility);
+                this.rowHost.Controls.Add(row);
             }
-
-            for (int i = 0; i < this.allowedIds.Length; i++)
-            {
-                if (!ContainsId(normalized, this.allowedIds[i]))
-                {
-                    normalized.Add(this.allowedIds[i]);
-                }
-            }
-
-            return normalized.ToArray();
-        }
-
-        private string FindCanonicalId(string value)
-        {
-            for (int i = 0; i < this.allowedIds.Length; i++)
-            {
-                if (string.Equals(this.allowedIds[i], value, StringComparison.OrdinalIgnoreCase))
-                {
-                    return this.allowedIds[i];
-                }
-            }
-
-            return string.Empty;
-        }
-
-        private static bool ContainsId(List<string> values, string id)
-        {
-            for (int i = 0; i < values.Count; i++)
-            {
-                if (string.Equals(values[i], id, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private void BuildRows()
-        {
-            this.SuspendLayout();
-            try
-            {
-                for (int i = 0; i < this.allowedIds.Length; i++)
-                {
-                    Panel row = BuildRow(this.allowedIds[i]);
-                    this.Controls.Add(row);
-                }
-            }
-            finally
-            {
-                this.ResumeLayout(false);
-            }
-
             LayoutRows();
         }
 
-        private Panel BuildRow(string id)
+        private Button NewButton(string text)
         {
-            Panel row = new Panel();
-            row.Height = this.rowHeight;
-            row.BackColor = ControlBg;
-            row.AccessibleName = GetItemLabel(id) + " 排序项";
-
-            Label dot = new Label();
-            dot.AutoSize = false;
-            dot.Text = "●";
-            dot.TextAlign = ContentAlignment.MiddleCenter;
-            dot.Font = this.rowFont;
-            dot.ForeColor = GetItemAccent(id);
-            dot.BackColor = Color.Transparent;
-
-            Label sequence = new Label();
-            sequence.AutoSize = false;
-            sequence.Text = string.Empty;
-            sequence.TextAlign = ContentAlignment.MiddleCenter;
-            sequence.Font = this.rowFont;
-            sequence.ForeColor = TextTertiary;
-            sequence.BackColor = Color.Transparent;
-
-            Label name = new Label();
-            name.AutoSize = false;
-            name.Text = GetItemLabel(id);
-            name.TextAlign = ContentAlignment.MiddleLeft;
-            name.Font = this.rowFont;
-            name.ForeColor = TextPrimary;
-            name.BackColor = Color.Transparent;
-
-            Button up = BuildMoveButton("↑", "上移 " + name.Text, id, -1);
-            Button down = BuildMoveButton("↓", "下移 " + name.Text, id, 1);
-
-            row.Controls.Add(dot);
-            row.Controls.Add(sequence);
-            row.Controls.Add(name);
-            row.Controls.Add(up);
-            row.Controls.Add(down);
-            row.Resize += delegate { LayoutRow(row, dot, sequence, name, up, down); };
-            ColumnOrderRowState state = new ColumnOrderRowState(row, sequence, up, down);
-            row.Tag = state;
-            this.rowStates.Add(id, state);
-            LayoutRow(row, dot, sequence, name, up, down);
-            return row;
-        }
-
-        private Button BuildMoveButton(string text, string accessibleName, string id, int delta)
-        {
-            Button button = new Button();
-            button.Text = text;
-            button.AccessibleName = accessibleName;
-            button.Font = this.rowFont;
-            button.FlatStyle = FlatStyle.Flat;
-            button.FlatAppearance.BorderSize = 1;
+            Button button = new Button { Text = text, Font = this.rowFont, FlatStyle = FlatStyle.Flat,
+                BackColor = CardRest, ForeColor = TextPrimary, Cursor = Cursors.Hand, TabStop = true };
             button.FlatAppearance.BorderColor = DividerColor;
-            button.BackColor = CardRest;
-            button.ForeColor = TextSecondary;
-            button.Cursor = Cursors.Hand;
-            button.TabStop = true;
-            button.Click += delegate { MoveItem(id, delta); };
             return button;
         }
 
-        private void MoveItem(string id, int delta)
+        private void AddAction(string text, Action action)
         {
-            int index = Array.FindIndex(
-                this.order,
-                delegate(string candidate) { return string.Equals(candidate, id, StringComparison.OrdinalIgnoreCase); });
-            int next = index + delta;
-            if (index < 0 || index >= this.order.Length || next < 0 || next >= this.order.Length)
-            {
-                return;
-            }
-
-            string value = this.order[index];
-            this.order[index] = this.order[next];
-            this.order[next] = value;
-            // Keep row/button instances alive while changing their bounds. This preserves keyboard
-            // focus for repeated Space/Enter moves and avoids flicker in the ten-item right rail.
-            LayoutRows();
-            if (this.ValueChanged != null)
-            {
-                this.ValueChanged(this, EventArgs.Empty);
-            }
+            Button button = NewButton(text);
+            button.AccessibleName = (this.leftColumn ? "左侧 " : "右侧 ") + text + "（选中模块）";
+            button.Click += delegate { action(); };
+            this.actions.Add(button);
+            this.Controls.Add(button);
         }
 
+        public string[] GetOrder() { return (string[])this.order.Clone(); }
+        public void SetOrderSilent(string[] value)
+        {
+            this.order = this.leftColumn ? WidgetSettings.NormalizeLeftDockButtonOrder(value) : WidgetSettings.NormalizeRightTileButtonOrder(value);
+            LayoutRows();
+        }
+        internal void UpdateQuotaReadings(MetricTileFeed feed)
+        {
+            bool changed = Array.Exists(this.allowedIds, id => IsQuotaReadingMissing(id, this.quotaFeed) != IsQuotaReadingMissing(id, feed));
+            this.quotaFeed = feed;
+            if (changed) LayoutRows();
+        }
+        internal void LoadVisibility(WidgetSettings settings)
+        {
+            this.hidden.Clear();
+            foreach (string id in this.allowedIds)
+                if (settings.IsColumnModuleHidden(this.leftColumn, id)) this.hidden.Add(id);
+            LayoutRows();
+        }
+        internal void SaveVisibility(WidgetSettings settings)
+        {
+            string[] ids = Array.FindAll(this.allowedIds, id => this.hidden.Contains(id));
+            if (this.leftColumn) settings.LeftDockHiddenIds = ids;
+            else settings.RightTileHiddenIds = ids;
+        }
+        internal bool HandleListWheel(Point cursor, int delta)
+        {
+            if (!this.rowHost.Visible || !this.rowHost.RectangleToScreen(this.rowHost.ClientRectangle).Contains(cursor)) return false;
+            this.rowHost.ScrollByMouseWheelDelta(delta);
+            return true;
+        }
+
+        internal bool ReorderEnabledForSelfTest { get { return this.reorderEnabled; } }
+        internal void SetReorderEnabled(bool enabled) { this.reorderEnabled = enabled; LayoutRows(); }
+        private void SelectItem(string id) { this.selectedId = id; LayoutRows(); }
+        private void ToggleHidden(string id)
+        {
+            if (!this.hidden.Add(id)) this.hidden.Remove(id);
+            Changed();
+        }
+        private void MoveItem(string id, int delta)
+        {
+            int index = Array.IndexOf(this.order, id);
+            MoveTo(id, index + delta);
+        }
+        private void MoveTo(string id, int next)
+        {
+            int index = Array.IndexOf(this.order, id);
+            if (!this.reorderEnabled || index < 0 || next < 0 || next >= this.order.Length || next == index) return;
+            // Insertion preserves every intervening module's relative order for top/bottom moves.
+            List<string> moved = new List<string>(this.order);
+            moved.RemoveAt(index);
+            moved.Insert(next, id);
+            this.order = moved.ToArray();
+            this.selectedId = id;
+            Changed();
+            this.rowHost.ScrollControlIntoView(this.rows[id]);
+        }
+        private void Changed()
+        {
+            LayoutRows();
+            if (this.ValueChanged != null) this.ValueChanged(this, EventArgs.Empty);
+        }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); LayoutRows(); }
         private void LayoutRows()
         {
-            int width = Math.Max(160, this.ClientSize.Width);
+            if (this.order == null || this.rows == null || this.arrangingRows) return;
+            this.arrangingRows = true;
+            try
+            {
+            this.rowHost.SetBounds(0, this.rowHeight + RowGap, this.ClientSize.Width, this.Height - this.rowHeight - RowGap);
+            int scrollY = this.rowHost.AutoScrollPosition.Y;
+            int width = this.ClientSize.Width;
+            int actionWidth = Math.Max(1, (width - 4 * RowGap) / 5);
+            int selected = Array.IndexOf(this.order, this.selectedId);
+            for (int i = 0; i < this.actions.Count; i++)
+            {
+                this.actions[i].SetBounds(i * (actionWidth + RowGap), 0, actionWidth, this.rowHeight);
+                this.actions[i].Enabled = this.reorderEnabled && (i == 4 || ((i == 0 || i == 2) ? selected > 0 : selected < this.order.Length - 1));
+            }
+            width = Math.Max(1, this.rowHost.ClientSize.Width - SystemInformation.VerticalScrollBarWidth);
             int top = 0;
             for (int i = 0; i < this.order.Length; i++)
             {
-                ColumnOrderRowState state;
-                if (!this.rowStates.TryGetValue(this.order[i], out state))
-                {
-                    continue;
-                }
-
-                state.Sequence.Text = (i + 1).ToString("00", CultureInfo.InvariantCulture);
-                state.Up.Enabled = i > 0;
-                state.Down.Enabled = i + 1 < this.order.Length;
-                state.Row.SetBounds(0, top, width, this.rowHeight);
-                top += this.rowHeight + RowGap;
+                string id = this.order[i];
+                Panel row;
+                if (!this.rows.TryGetValue(id, out row)) continue;
+                row.TabIndex = i + 5;
+                MetricTileId tile;
+                bool quota = !this.leftColumn && Enum.TryParse<MetricTileId>(id, true, out tile) && MetricTileModel.IsRadarTile(tile);
+                int hintHeight = quota ? GetSingleLineHeight(this.rowFont, 2) : 0;
+                row.SetBounds(0, top + scrollY, width, this.rowHeight + hintHeight);
+                top += row.Height + RowGap;
+                row.BackColor = id == this.selectedId ? CardRest : ControlBg;
+                Label name = (Label)row.Controls[0];
+                name.Text = (id == this.selectedId ? "▶ " : "   ") + (i + 1).ToString("00", CultureInfo.InvariantCulture) + "  " + GetItemLabel(id);
+                name.ForeColor = this.hidden.Contains(id) ? TextTertiary : GetItemAccent(id);
+                int buttonWidth = Math.Max(62, TextRenderer.MeasureText("显示", this.rowFont).Width + 20);
+                name.SetBounds(6, 0, Math.Max(1, width - buttonWidth - 18), this.rowHeight);
+                Button button = this.visibilityButtons[id];
+                button.SetBounds(width - buttonWidth - 4, 2, buttonWidth, this.rowHeight - 4);
+                button.Text = this.hidden.Contains(id) ? "显示" : "隐藏";
+                button.AccessibleName = button.Text + " " + GetItemLabel(id);
+                bool missing = quota && IsQuotaReadingMissing(id, this.quotaFeed);
+                Label hint = (Label)row.Controls[2];
+                hint.SetBounds(12, this.rowHeight, Math.Max(1, width - 24), hintHeight);
+                hint.Text = missing ? (this.hidden.Contains(id) ? "● 暂无读数 · 已隐藏" : "● 暂无读数，可隐藏") : string.Empty;
+                button.BackColor = missing && !this.hidden.Contains(id) ? DesignTokens.Colors.Warning : CardRest;
+                button.ForeColor = missing && !this.hidden.Contains(id) ? Color.Black : TextPrimary;
+                button.AccessibleDescription = missing ? hint.Text : (this.hidden.Contains(id) ? "已隐藏，点击恢复显示" : "正在显示，点击隐藏");
             }
+            this.rowHost.AutoScrollMinSize = new Size(0, top);
+            }
+            finally { this.arrangingRows = false; }
         }
-
-        internal void PerformMoveForSelfTest(string id, int delta)
+        private string GetItemLabel(string id)
         {
-            MoveItem(id, delta);
+            EdgeDockTabRole role;
+            if (this.leftColumn) return LeftDockLayout.TryParseRoleId(id, out role) ? LeftDockLayout.GetRoleLabel(role) : id;
+            if (id == "AntigravityGeminiQuota") return "Antigravity Gemini 额度";
+            if (id == "AntigravityClaudeGptQuota") return "Antigravity GPT / CLD 额度";
+            MetricTileId tile;
+            return Enum.TryParse<MetricTileId>(id, true, out tile) && Enum.IsDefined(typeof(MetricTileId), tile) ? MetricTileModel.GetLabel(tile) : id;
+        }
+        private Color GetItemAccent(string id)
+        {
+            EdgeDockTabRole role;
+            if (this.leftColumn) return LeftDockLayout.TryParseRoleId(id, out role) ? EdgeDockTabForm.ResolveQueueAccent(role) : TextSecondary;
+            MetricTileId tile;
+            return Enum.TryParse<MetricTileId>(id, true, out tile) && Enum.IsDefined(typeof(MetricTileId), tile) ? MetricTileModel.GetAccent(tile) : TextSecondary;
+        }
+        internal void VerifyInteractionForSelfTest()
+        {
+            string[] saved = GetOrder();
+            string[] savedHidden = new List<string>(this.hidden).ToArray();
+            bool enabled = this.reorderEnabled;
+            this.reorderEnabled = true;
+            string id = this.order[0];
+            SelectItem(id);
+            this.actions[3].PerformClick();
+            if (this.order[this.order.Length - 1] != id) throw new InvalidOperationException("Move to bottom failed.");
+            this.actions[0].PerformClick();
+            this.actions[0].PerformClick();
+            if (this.order[this.order.Length - 3] != id) throw new InvalidOperationException("Repeated moves lost selection.");
+            this.actions[2].PerformClick();
+            if (this.order[0] != id) throw new InvalidOperationException("Move to top failed.");
+            SetReorderEnabled(false);
+            this.hidden.Clear();
+            this.visibilityButtons[id].PerformClick();
+            WidgetSettings draft = WidgetSettings.CreateDefaults();
+            SaveVisibility(draft);
+            if (!draft.IsColumnModuleHidden(this.leftColumn, id)) throw new InvalidOperationException("Visibility unavailable in manual layout.");
+            LoadVisibility(draft.Clone());
+            this.visibilityButtons[id].PerformClick();
+            SaveVisibility(draft);
+            if (draft.IsColumnModuleHidden(this.leftColumn, id)) throw new InvalidOperationException("Module restore failed.");
+            SetReorderEnabled(true);
+            this.hidden.Add(id);
+            this.actions[4].PerformClick();
+            if (!this.hidden.Contains(id) || this.order[0] != this.allowedIds[0]) throw new InvalidOperationException("Default order changed visibility.");
+            this.hidden.Clear();
+            foreach (string value in savedHidden) this.hidden.Add(value);
+            this.order = saved;
+            SetReorderEnabled(enabled);
         }
 
+        internal void PerformMoveForSelfTest(string id, int delta) { MoveItem(id, delta); }
         internal void VerifyRowsFitForSelfTest()
         {
             LayoutRows();
-            for (int i = 0; i < this.order.Length; i++)
+            HashSet<string> labels = new HashSet<string>();
+            foreach (string id in this.allowedIds)
             {
-                ColumnOrderRowState state;
-                if (!this.rowStates.TryGetValue(this.order[i], out state) ||
-                    state.Row.Left < 0 || state.Row.Top < 0 ||
-                    state.Row.Right > this.ClientSize.Width || state.Row.Bottom > this.ClientSize.Height)
-                {
-                    throw new InvalidOperationException("WinUI column order row is clipped: " + this.order[i]);
-                }
-
-                for (int childIndex = 0; childIndex < state.Row.Controls.Count; childIndex++)
-                {
-                    Control child = state.Row.Controls[childIndex];
-                    if (child.Left < 0 || child.Top < 0 ||
-                        child.Right > state.Row.ClientSize.Width || child.Bottom > state.Row.ClientSize.Height)
-                    {
-                        throw new InvalidOperationException("WinUI column order child is clipped: " + this.order[i]);
-                    }
-                }
+                if (!labels.Add(GetItemLabel(id))) throw new InvalidOperationException("Duplicate module label: " + id);
+                Panel row = this.rows[id];
+                if (row.Top - this.rowHost.AutoScrollPosition.Y < 0 || row.Bottom - this.rowHost.AutoScrollPosition.Y > this.rowHost.AutoScrollMinSize.Height) throw new InvalidOperationException("Column row clipped: " + id);
+                foreach (Control child in row.Controls)
+                    if (child.Left < 0 || child.Top < 0 || child.Right > row.Width || child.Bottom > row.Height)
+                        throw new InvalidOperationException("Column control clipped: " + id);
             }
-        }
-
-        private void LayoutRow(Panel row, Label dot, Label sequence, Label name, Button up, Button down)
-        {
-            int padding = 10;
-            int buttonSize = Math.Max(30, row.Height - 10);
-            int buttonGap = 6;
-            int downLeft = Math.Max(padding, row.ClientSize.Width - padding - buttonSize);
-            int upLeft = Math.Max(padding, downLeft - buttonGap - buttonSize);
-            dot.SetBounds(padding, 0, 18, row.Height);
-            sequence.SetBounds(dot.Right + 2, 0, 34, row.Height);
-            name.SetBounds(sequence.Right + 8, 0, Math.Max(20, upLeft - sequence.Right - 16), row.Height);
-            up.SetBounds(upLeft, (row.Height - buttonSize) / 2, buttonSize, buttonSize);
-            down.SetBounds(downLeft, (row.Height - buttonSize) / 2, buttonSize, buttonSize);
-        }
-
-        private string GetItemLabel(string id)
-        {
-            if (this.leftColumn)
-            {
-                if (string.Equals(id, "Network", StringComparison.Ordinal)) return "Network 网络面板";
-                if (string.Equals(id, "SpecBoard", StringComparison.Ordinal)) return "Workbench";
-                                if (string.Equals(id, "Guard", StringComparison.Ordinal)) return "GUARD";
-                if (string.Equals(id, "CodexIq", StringComparison.Ordinal)) return "Codex IQ";
-                if (string.Equals(id, "ResetSpeed", StringComparison.Ordinal)) return "重置与速蹬";
-                return "系统日记";
-            }
-
-            int index = WidgetSettings.IndexOfMetricTile(id);
-            return index >= 0 && index < MetricTileModel.AllOrder.Length
-                ? MetricTileModel.GetLabel(MetricTileModel.AllOrder[index])
-                : id;
-        }
-
-        private Color GetItemAccent(string id)
-        {
-            if (this.leftColumn)
-            {
-                if (string.Equals(id, "Network", StringComparison.Ordinal)) return EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.Network);
-                if (string.Equals(id, "SpecBoard", StringComparison.Ordinal)) return EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.SpecBoard);
-                if (string.Equals(id, "Guard", StringComparison.Ordinal)) return EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.Guard);
-                if (string.Equals(id, "CodexIq", StringComparison.Ordinal)) return EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.CodexIq);
-                if (string.Equals(id, "ResetSpeed", StringComparison.Ordinal)) return EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.ResetSpeed);
-                return EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.SystemDay);
-            }
-
-            int index = WidgetSettings.IndexOfMetricTile(id);
-            return index >= 0 && index < MetricTileModel.AllOrder.Length
-                ? MetricTileModel.GetAccent(MetricTileModel.AllOrder[index])
-                : AccentClr;
-        }
-
-        private sealed class ColumnOrderRowState
-        {
-            public ColumnOrderRowState(Panel row, Label sequence, Button up, Button down)
-            {
-                this.Row = row;
-                this.Sequence = sequence;
-                this.Up = up;
-                this.Down = down;
-            }
-
-            public Panel Row { get; private set; }
-            public Label Sequence { get; private set; }
-            public Button Up { get; private set; }
-            public Button Down { get; private set; }
+            if (GetItemLabel("unknown-surface") != "unknown-surface") throw new InvalidOperationException("Unknown module identity lost.");
+            if (this.leftColumn && GetItemLabel("Captions") != "字幕 Captions") throw new InvalidOperationException("Caption identity mismatch.");
         }
     }
 

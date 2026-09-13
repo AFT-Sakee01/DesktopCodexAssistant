@@ -168,6 +168,19 @@ internal sealed partial class GuardBoardForm : LayeredWidgetFormBase
             return;
         }
 
+        if (!LeftDockLayout.IsRoleEnabled(this.CurrentSettings, EdgeDockTabRole.Guard))
+        {
+            HideBoardIfVisible();
+            if (this.dockTab != null && !this.dockTab.IsDisposed)
+            {
+                // Fullscreen recovery can call ShowTab directly, so its cloned settings must also
+                // carry the persistent gate before the owner returns from this hidden branch.
+                this.dockTab.ApplyRuntimeSettings(this.CurrentSettings, EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.Guard));
+                this.dockTab.HideTab();
+            }
+            return;
+        }
+
         if (!this.IsLeftDocked)
         {
             DisposeDockTab();
@@ -218,7 +231,7 @@ internal sealed partial class GuardBoardForm : LayeredWidgetFormBase
     private void OnDockTabHoverEntered(object sender, EventArgs e)
     {
         if (this.IsDisposed || !this.IsLeftDocked || this.Visible ||
-            LeftDockLayout.IsPresentationBlocked(this.displaySuspended, this.hiddenForFullscreen))
+            LeftDockLayout.IsPresentationBlocked(this.CurrentSettings, EdgeDockTabRole.Guard, this.displaySuspended, this.hiddenForFullscreen))
         {
             return;
         }
@@ -269,7 +282,7 @@ internal sealed partial class GuardBoardForm : LayeredWidgetFormBase
 
     internal void ShowBoard()
     {
-        if (LeftDockLayout.IsPresentationBlocked(this.displaySuspended, this.hiddenForFullscreen))
+        if (LeftDockLayout.IsPresentationBlocked(this.CurrentSettings, EdgeDockTabRole.Guard, this.displaySuspended, this.hiddenForFullscreen))
         {
             return;
         }

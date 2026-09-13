@@ -247,6 +247,28 @@ internal static class LeftDockLayout
             legacyBurnInSalt);
     }
 
+    internal static string GetRoleLabel(EdgeDockTabRole role)
+    {
+        switch (role)
+        {
+            case EdgeDockTabRole.Network: return "Network 网络面板";
+            case EdgeDockTabRole.SpecBoard: return "Workbench 工作台";
+            case EdgeDockTabRole.Guard: return "GUARD";
+            case EdgeDockTabRole.CodexIq: return "Codex IQ";
+            case EdgeDockTabRole.ResetSpeed: return "重置与速蹬";
+            case EdgeDockTabRole.SystemDay: return "系统日记";
+            case EdgeDockTabRole.Captions: return "字幕 Captions";
+            default: return role.ToString();
+        }
+    }
+
+    internal static bool IsPresentationBlocked(WidgetSettings settings, EdgeDockTabRole role, bool displaySuspended, bool hiddenForFullscreen)
+    {
+        // Persistent per-module visibility composes with temporary fullscreen/suspend state.
+        // Neither restoring a display nor toggling the whole column may unhide a saved module.
+        return !IsRoleEnabled(settings, role) || IsPresentationBlocked(displaySuspended, hiddenForFullscreen);
+    }
+
     public static bool IsPresentationBlocked(bool displaySuspended, bool hiddenForFullscreen)
     {
         return displaySuspended || hiddenForFullscreen;
@@ -554,6 +576,8 @@ internal static class LeftDockLayout
             return false;
         }
 
+        if (settings.IsColumnModuleHidden(true, role.ToString())) return false;
+
         return role == EdgeDockTabRole.Network ||
             role == EdgeDockTabRole.SpecBoard ||
             role == EdgeDockTabRole.Guard ||
@@ -671,7 +695,7 @@ internal static class LeftDockLayout
         return bounds[index].Top + bounds[index].Height / 2;
     }
 
-    private static bool TryParseRoleId(string value, out EdgeDockTabRole role)
+    internal static bool TryParseRoleId(string value, out EdgeDockTabRole role)
     {
         role = EdgeDockTabRole.Network;
         if (string.IsNullOrWhiteSpace(value))

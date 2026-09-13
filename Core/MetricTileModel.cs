@@ -21,12 +21,14 @@ internal enum MetricTileId
     Npu,
     Power,
     Guard,
-    // Quota tiles are permanent members of the same eleven-tile column.
+    // Quota tiles are permanent members of the same thirteen-tile column.
     // The model-quality (IQ) tiles were retired in favour of the left-docked Codex IQ board, so only
-    // Codex/Claude quota and the restored DeepSeek balance tile remain here.
+    // Codex/Claude, DeepSeek balance and the two Antigravity quota pools remain here.
     CodexQuota,
     ClaudeQuota,
-    DeepSeekQuota
+    DeepSeekQuota,
+    AntigravityGeminiQuota,
+    AntigravityClaudeGptQuota
 }
 
 internal enum QuotaEasterEggVisual
@@ -188,6 +190,7 @@ internal sealed class MetricTileFeed
     // Radar families. Null when the Radar window is not available yet; every renderer tolerates it.
     public RadarTileSnapshot CodexRadar;
     public RadarTileSnapshot ClaudeRadar;
+    public AntigravityQuotaSnapshot AntigravityQuota;
     public DeepSeekBalanceSnapshot DeepSeekBalance;
     public DeepSeekServiceSnapshot DeepSeekService;
     public QuotaEasterEggSnapshot QuotaEasterEgg = new QuotaEasterEggSnapshot();
@@ -247,7 +250,7 @@ internal static class MetricTileModel
     // Metric tiles only. Radar tiles live in RadarOrder and are counted separately, because the two
     // groups are switched on by independent settings.
     internal const int TileCount = 8;
-    internal const int RadarTileCount = 3;
+    internal const int RadarTileCount = 5;
     internal const int AllTileCount = TileCount + RadarTileCount;
 
     // Fixed order top-to-bottom. Unlike the classic panel this does not follow MetricOrder or the
@@ -273,23 +276,30 @@ internal static class MetricTileModel
     {
         MetricTileId.CodexQuota,
         MetricTileId.ClaudeQuota,
-        MetricTileId.DeepSeekQuota
+        MetricTileId.DeepSeekQuota,
+        MetricTileId.AntigravityGeminiQuota, MetricTileId.AntigravityClaudeGptQuota
     };
 
     // Every tile, in the order their positions are stored in settings: metric tiles 0-7, Radar
-    // tiles 8-9.
+    // tiles 8-12.
     internal static readonly MetricTileId[] AllOrder =
     {
         MetricTileId.Cpu, MetricTileId.Memory, MetricTileId.Disk, MetricTileId.Network,
         MetricTileId.Gpu, MetricTileId.Npu, MetricTileId.Power, MetricTileId.Guard,
-        MetricTileId.CodexQuota, MetricTileId.ClaudeQuota, MetricTileId.DeepSeekQuota
+        MetricTileId.CodexQuota, MetricTileId.ClaudeQuota, MetricTileId.DeepSeekQuota,
+        MetricTileId.AntigravityGeminiQuota, MetricTileId.AntigravityClaudeGptQuota
     };
 
     internal static bool IsRadarTile(MetricTileId id)
     {
         return id == MetricTileId.CodexQuota ||
             id == MetricTileId.ClaudeQuota ||
-            id == MetricTileId.DeepSeekQuota;
+            id == MetricTileId.DeepSeekQuota || IsAntigravityTile(id);
+    }
+
+    internal static bool IsAntigravityTile(MetricTileId id)
+    {
+        return id == MetricTileId.AntigravityGeminiQuota || id == MetricTileId.AntigravityClaudeGptQuota;
     }
 
     internal static bool IsClaudeTile(MetricTileId id)
@@ -312,6 +322,8 @@ internal static class MetricTileModel
             case MetricTileId.CodexQuota: return DesignTokens.Colors.Success;
             case MetricTileId.ClaudeQuota: return DesignTokens.Colors.Warning;
             case MetricTileId.DeepSeekQuota: return DesignTokens.Colors.Accent;
+            case MetricTileId.AntigravityGeminiQuota: return Color.FromArgb(80, 195, 230);
+            case MetricTileId.AntigravityClaudeGptQuota: return Color.FromArgb(190, 150, 245);
             default: return DesignTokens.Colors.AccentAlt;
         }
     }
@@ -330,6 +342,8 @@ internal static class MetricTileModel
             case MetricTileId.CodexQuota: return "CDX";
             case MetricTileId.ClaudeQuota: return "CLD";
             case MetricTileId.DeepSeekQuota: return "DS";
+            case MetricTileId.AntigravityGeminiQuota: return "AG GEM";
+            case MetricTileId.AntigravityClaudeGptQuota: return "AG C/G";
             default: return "守护";
         }
     }
@@ -505,6 +519,20 @@ internal static class MetricTileModel
                         feed.QuotaEasterEgg,
                         out tile.EasterEggSecondLine);
 
+                    break;
+                }
+
+            case MetricTileId.AntigravityGeminiQuota:
+            case MetricTileId.AntigravityClaudeGptQuota:
+                {
+                    AntigravityQuotaSnapshot a = feed.AntigravityQuota ?? new AntigravityQuotaSnapshot();
+                    AntigravityQuotaPool pool = id == MetricTileId.AntigravityGeminiQuota ? a.Gemini : a.ClaudeGpt;
+                    tile.OuterPercent = pool.Weekly.RemainingPercent ?? -1.0;
+                    tile.InnerPercent = pool.FiveHour.RemainingPercent ?? -1.0;
+                    tile.CenterValue = pool.Weekly.RemainingPercent.HasValue
+                        ? Math.Round(pool.Weekly.RemainingPercent.Value).ToString("0", CultureInfo.InvariantCulture) : "--";
+                    if ((pool.Weekly.RemainingPercent.HasValue && pool.Weekly.RemainingPercent.Value <= 10) ||
+                        (pool.FiveHour.RemainingPercent.HasValue && pool.FiveHour.RemainingPercent.Value <= 10)) tile.AlertPercent = 100;
                     break;
                 }
 
@@ -1040,11 +1068,11 @@ internal static class MetricTileModel
             throw new InvalidOperationException("DeepSeek tile balance mapping failed.");
         }
 
-        if (AllTileCount != 11 || AllOrder.Length != 11)
+        if (AllTileCount != 13 || AllOrder.Length != 13)
         {
-            throw new InvalidOperationException("Metric tile topology must contain eleven tiles.");
+            throw new InvalidOperationException("Metric tile topology must contain thirteen tiles.");
         }
 
-        Console.WriteLine("Metric tile model: PASS 11-tile topology, quota easter egg, DeepSeek balance, memory and guard mapping");
+        Console.WriteLine("Metric tile model: PASS 13-tile topology, quota easter egg, DeepSeek balance, memory and guard mapping");
     }
 }

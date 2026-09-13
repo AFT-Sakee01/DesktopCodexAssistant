@@ -295,7 +295,7 @@ internal sealed class WidgetSettings
     public const int DefaultNightDimLuminancePercent = 60;
     public const int MinWindowScaleOverridePercent = -1;
     public const int MaxWindowScaleOverridePercent = 200;
-    private const int CurrentSettingsVersion = 108;
+    private const int CurrentSettingsVersion = 110;
     internal const int MinCaptionOverlayFontSize = 12;
     internal const int MaxCaptionOverlayFontSize = 48;
     internal const int DefaultCaptionOverlayFontSize = 22;
@@ -471,6 +471,7 @@ internal sealed class WidgetSettings
     public bool SpecBoardManagerDangerZoneRequiresTypedConfirm { get; set; }
     public bool LeftDockAutoArrangeEnabled { get; set; }
     public string[] LeftDockButtonOrder { get; set; }
+    public string[] LeftDockHiddenIds { get; set; }
     public int LeftDockButtonGapPixels { get; set; }
     public int LeftDockGroupOffsetY { get; set; }
     public bool UnifiedColumnSpacingEnabled { get; set; }
@@ -647,28 +648,29 @@ internal sealed class WidgetSettings
     public int[] MetricTileBottomY { get; set; }
     public bool RightTileAutoArrangeEnabled { get; set; }
     public string[] RightTileButtonOrder { get; set; }
+    public string[] RightTileHiddenIds { get; set; }
     public int RightTileButtonGapPixels { get; set; }
     public int RightTileGroupOffsetY { get; set; }
     public bool RightTileMouseClickThroughEnabled { get; set; }
     public bool GeniusProgrammerEasterEggEnabled { get; set; }
 
-    // Indices 0-7 are the metric tiles, 8-10 the quota tiles. One shared position array covers
+    // Indices 0-7 are the metric tiles, 8-12 the quota tiles. One shared position array covers
     // both so the layout editor and settings storage do not need two parallel schemes; each group is
     // shown or hidden by its own presentation mode. The Radar IQ tiles were retired in favour of the
     // left-docked Codex IQ board. Codex, Claude and DeepSeek keep stable quota-tile identities.
     public static readonly string[] MetricTileIds = new string[]
     {
         "Cpu", "Memory", "Disk", "Network", "Gpu", "Npu", "Power", "Guard",
-        "CodexQuota", "ClaudeQuota", "DeepSeekQuota"
+        "CodexQuota", "ClaudeQuota", "DeepSeekQuota", "AntigravityGeminiQuota", "AntigravityClaudeGptQuota"
     };
 
     public static readonly string[] DefaultRightTileButtonOrder = new string[]
     {
         "Cpu", "Memory", "Disk", "Network", "Gpu", "Npu", "Power", "Guard",
-        "CodexQuota", "ClaudeQuota", "DeepSeekQuota"
+        "CodexQuota", "ClaudeQuota", "DeepSeekQuota", "AntigravityGeminiQuota", "AntigravityClaudeGptQuota"
     };
 
-    public const int MetricTileCount = 11;
+    public const int MetricTileCount = 13;
 
     public static int[] CreateAutoTileArray()
     {
@@ -776,6 +778,23 @@ internal sealed class WidgetSettings
     private static string[] CloneRightTileButtonOrder(string[] order)
     {
         return NormalizeRightTileButtonOrder(order);
+    }
+
+    internal static string[] NormalizeHiddenColumnIds(string[] values, string[] allowed)
+    {
+        List<string> result = new List<string>();
+        foreach (string value in values ?? new string[0])
+        {
+            string id = FindCanonicalColumnButtonId(value, allowed);
+            if (id.Length > 0 && !ContainsColumnButtonId(result, id)) result.Add(id);
+        }
+        return result.ToArray();
+    }
+
+    internal bool IsColumnModuleHidden(bool leftColumn, string id)
+    {
+        string[] hidden = leftColumn ? this.LeftDockHiddenIds : this.RightTileHiddenIds;
+        return Array.Exists(hidden ?? new string[0], candidate => string.Equals(candidate, id, StringComparison.OrdinalIgnoreCase));
     }
 
     private static string[] NormalizeColumnButtonOrder(string[] order, string[] defaultOrder)
@@ -994,6 +1013,7 @@ internal sealed class WidgetSettings
         this.SpecBoardManagerDangerZoneRequiresTypedConfirm = defaults.SpecBoardManagerDangerZoneRequiresTypedConfirm;
         this.LeftDockAutoArrangeEnabled = defaults.LeftDockAutoArrangeEnabled;
         this.LeftDockButtonOrder = CloneLeftDockButtonOrder(defaults.LeftDockButtonOrder);
+        this.LeftDockHiddenIds = NormalizeHiddenColumnIds(defaults.LeftDockHiddenIds, DefaultLeftDockButtonOrder);
         this.LeftDockButtonGapPixels = defaults.LeftDockButtonGapPixels;
         this.LeftDockGroupOffsetY = defaults.LeftDockGroupOffsetY;
         this.UnifiedColumnSpacingEnabled = defaults.UnifiedColumnSpacingEnabled;
@@ -1162,6 +1182,7 @@ internal sealed class WidgetSettings
         this.MetricTileBottomY = CloneTileArray(defaults.MetricTileBottomY);
         this.RightTileAutoArrangeEnabled = defaults.RightTileAutoArrangeEnabled;
         this.RightTileButtonOrder = CloneRightTileButtonOrder(defaults.RightTileButtonOrder);
+        this.RightTileHiddenIds = NormalizeHiddenColumnIds(defaults.RightTileHiddenIds, DefaultRightTileButtonOrder);
         this.RightTileButtonGapPixels = defaults.RightTileButtonGapPixels;
         this.RightTileGroupOffsetY = defaults.RightTileGroupOffsetY;
         this.RightTileMouseClickThroughEnabled = defaults.RightTileMouseClickThroughEnabled;
@@ -1231,6 +1252,7 @@ internal sealed class WidgetSettings
         settings.SpecBoardManagerDangerZoneRequiresTypedConfirm = true;
         settings.LeftDockAutoArrangeEnabled = true;
         settings.LeftDockButtonOrder = CloneLeftDockButtonOrder(DefaultLeftDockButtonOrder);
+        settings.LeftDockHiddenIds = NormalizeHiddenColumnIds(new string[0], DefaultLeftDockButtonOrder);
         settings.LeftDockButtonGapPixels = DefaultLeftDockButtonGapPixels;
         settings.LeftDockGroupOffsetY = DefaultColumnGroupOffsetY;
         settings.UnifiedColumnSpacingEnabled = true;
@@ -1342,6 +1364,7 @@ internal sealed class WidgetSettings
         settings.MetricTileBottomY = CreateAutoTileArray();
         settings.RightTileAutoArrangeEnabled = true;
         settings.RightTileButtonOrder = CloneRightTileButtonOrder(DefaultRightTileButtonOrder);
+        settings.RightTileHiddenIds = NormalizeHiddenColumnIds(new string[0], DefaultRightTileButtonOrder);
         settings.RightTileButtonGapPixels = DefaultRightTileButtonGapPixels;
         settings.RightTileGroupOffsetY = DefaultColumnGroupOffsetY;
         settings.RightTileMouseClickThroughEnabled = true;
@@ -1470,6 +1493,7 @@ internal sealed class WidgetSettings
         settings.SpecBoardManagerDangerZoneRequiresTypedConfirm = true;
         settings.LeftDockAutoArrangeEnabled = true;
         settings.LeftDockButtonOrder = CloneLeftDockButtonOrder(DefaultLeftDockButtonOrder);
+        settings.LeftDockHiddenIds = NormalizeHiddenColumnIds(new string[0], DefaultLeftDockButtonOrder);
         settings.LeftDockButtonGapPixels = DefaultLeftDockButtonGapPixels;
         settings.LeftDockGroupOffsetY = DefaultColumnGroupOffsetY;
         settings.UnifiedColumnSpacingEnabled = true;
@@ -1584,6 +1608,7 @@ internal sealed class WidgetSettings
         settings.MetricTileBottomY = CreateAutoTileArray();
         settings.RightTileAutoArrangeEnabled = true;
         settings.RightTileButtonOrder = CloneRightTileButtonOrder(DefaultRightTileButtonOrder);
+        settings.RightTileHiddenIds = NormalizeHiddenColumnIds(new string[0], DefaultRightTileButtonOrder);
         settings.RightTileButtonGapPixels = DefaultRightTileButtonGapPixels;
         settings.RightTileGroupOffsetY = DefaultColumnGroupOffsetY;
         settings.RightTileMouseClickThroughEnabled = true;
@@ -1705,6 +1730,7 @@ internal sealed class WidgetSettings
             SpecBoardManagerDangerZoneRequiresTypedConfirm = this.SpecBoardManagerDangerZoneRequiresTypedConfirm,
             LeftDockAutoArrangeEnabled = this.LeftDockAutoArrangeEnabled,
             LeftDockButtonOrder = CloneLeftDockButtonOrder(this.LeftDockButtonOrder),
+            LeftDockHiddenIds = NormalizeHiddenColumnIds(this.LeftDockHiddenIds, DefaultLeftDockButtonOrder),
             LeftDockButtonGapPixels = this.LeftDockButtonGapPixels,
             LeftDockGroupOffsetY = this.LeftDockGroupOffsetY,
             UnifiedColumnSpacingEnabled = this.UnifiedColumnSpacingEnabled,
@@ -1878,6 +1904,7 @@ internal sealed class WidgetSettings
             MetricTileBottomY = CloneTileArray(this.MetricTileBottomY),
             RightTileAutoArrangeEnabled = this.RightTileAutoArrangeEnabled,
             RightTileButtonOrder = CloneRightTileButtonOrder(this.RightTileButtonOrder),
+            RightTileHiddenIds = NormalizeHiddenColumnIds(this.RightTileHiddenIds, DefaultRightTileButtonOrder),
             RightTileButtonGapPixels = this.RightTileButtonGapPixels,
             RightTileGroupOffsetY = this.RightTileGroupOffsetY,
             RightTileMouseClickThroughEnabled = this.RightTileMouseClickThroughEnabled,
@@ -1965,6 +1992,7 @@ internal sealed class WidgetSettings
         this.SpecBoardManagerWidth = Clamp(this.SpecBoardManagerWidth, MinSpecBoardManagerWidth, MaxSpecBoardManagerWidth);
         this.SpecBoardManagerHeight = Clamp(this.SpecBoardManagerHeight, MinSpecBoardManagerHeight, MaxSpecBoardManagerHeight);
         this.LeftDockButtonOrder = NormalizeLeftDockButtonOrder(this.LeftDockButtonOrder);
+        this.LeftDockHiddenIds = NormalizeHiddenColumnIds(this.LeftDockHiddenIds, DefaultLeftDockButtonOrder);
         this.LeftDockButtonGapPixels = Clamp(this.LeftDockButtonGapPixels, MinColumnButtonGapPixels, MaxColumnButtonGapPixels);
         this.LeftDockGroupOffsetY = Clamp(this.LeftDockGroupOffsetY, MinColumnGroupOffsetY, MaxColumnGroupOffsetY);
         this.UnifiedColumnSpacingPercent = Clamp(
@@ -2212,6 +2240,7 @@ internal sealed class WidgetSettings
         this.MetricTileLeftX = NormalizeTileArray(this.MetricTileLeftX);
         this.MetricTileBottomY = NormalizeTileArray(this.MetricTileBottomY);
         this.RightTileButtonOrder = NormalizeRightTileButtonOrder(this.RightTileButtonOrder);
+        this.RightTileHiddenIds = NormalizeHiddenColumnIds(this.RightTileHiddenIds, DefaultRightTileButtonOrder);
         this.RightTileButtonGapPixels = Clamp(this.RightTileButtonGapPixels, MinColumnButtonGapPixels, MaxColumnButtonGapPixels);
         this.RightTileGroupOffsetY = Clamp(this.RightTileGroupOffsetY, MinColumnGroupOffsetY, MaxColumnGroupOffsetY);
         Rectangle workArea = Screen.PrimaryScreen.WorkingArea;
@@ -2572,9 +2601,11 @@ internal sealed class WidgetSettings
             settings.LeftDockAutoArrangeEnabled = AreAllLeftDockCentersAutomatic(settings);
             settings.RightTileAutoArrangeEnabled = AreAllMetricTilePositionsAutomatic(settings);
             settings.LeftDockButtonOrder = CloneLeftDockButtonOrder(DefaultLeftDockButtonOrder);
+            settings.LeftDockHiddenIds = NormalizeHiddenColumnIds(new string[0], DefaultLeftDockButtonOrder);
             settings.LeftDockButtonGapPixels = DefaultLeftDockButtonGapPixels;
             settings.LeftDockGroupOffsetY = DefaultColumnGroupOffsetY;
             settings.RightTileButtonOrder = CloneRightTileButtonOrder(DefaultRightTileButtonOrder);
+            settings.RightTileHiddenIds = NormalizeHiddenColumnIds(new string[0], DefaultRightTileButtonOrder);
             settings.RightTileButtonGapPixels = DefaultRightTileButtonGapPixels;
             settings.RightTileGroupOffsetY = DefaultColumnGroupOffsetY;
             saveAfterMigration = true;
@@ -2672,6 +2703,7 @@ internal sealed class WidgetSettings
             settings.RightTileMouseClickThroughEnabled = true;
             settings.GeniusProgrammerEasterEggEnabled = true;
             settings.RightTileButtonOrder = NormalizeRightTileButtonOrder(settings.RightTileButtonOrder);
+            settings.RightTileHiddenIds = NormalizeHiddenColumnIds(settings.RightTileHiddenIds, DefaultRightTileButtonOrder);
             saveAfterMigration = true;
         }
 
@@ -2831,6 +2863,18 @@ internal sealed class WidgetSettings
             // 读取时自然就拿到新默认值；只有 107 这一代带着「旧默认值的残影」需要纠正，
             // 也因此不会去动用户在更老档案里手写的 False。
             settings.UnifiedColumnSpacingEnabled = true;
+            saveAfterMigration = true;
+        }
+
+        // Visibility is independent of retired Dock enable flags; old files start with every module visible.
+        if (sourceFileExists && settingsVersion < 109) saveAfterMigration = true;
+
+        if (sourceFileExists && settingsVersion < 110)
+        {
+            // Append only: preserve eleven coordinates and user order; new slots default to auto.
+            settings.RightTileButtonOrder = NormalizeRightTileButtonOrder(settings.RightTileButtonOrder);
+            settings.MetricTileLeftX = NormalizeTileArray(settings.MetricTileLeftX);
+            settings.MetricTileBottomY = NormalizeTileArray(settings.MetricTileBottomY);
             saveAfterMigration = true;
         }
 
@@ -3042,6 +3086,7 @@ internal sealed class WidgetSettings
             "SpecBoardManagerDangerZoneRequiresTypedConfirm=" + this.SpecBoardManagerDangerZoneRequiresTypedConfirm,
             "LeftDockAutoArrangeEnabled=" + this.LeftDockAutoArrangeEnabled,
             "LeftDockButtonOrder=" + string.Join(",", NormalizeLeftDockButtonOrder(this.LeftDockButtonOrder)),
+            "LeftDockHiddenIds=" + string.Join(",", NormalizeHiddenColumnIds(this.LeftDockHiddenIds, DefaultLeftDockButtonOrder)),
             "LeftDockButtonGapPixels=" + this.LeftDockButtonGapPixels.ToString(CultureInfo.InvariantCulture),
             "LeftDockGroupOffsetY=" + this.LeftDockGroupOffsetY.ToString(CultureInfo.InvariantCulture),
             "UnifiedColumnSpacingEnabled=" + this.UnifiedColumnSpacingEnabled,
@@ -3214,6 +3259,7 @@ internal sealed class WidgetSettings
             "MetricTileBottomY=" + SerializeTileArray(this.MetricTileBottomY),
             "RightTileAutoArrangeEnabled=" + this.RightTileAutoArrangeEnabled,
             "RightTileButtonOrder=" + string.Join(",", NormalizeRightTileButtonOrder(this.RightTileButtonOrder)),
+            "RightTileHiddenIds=" + string.Join(",", NormalizeHiddenColumnIds(this.RightTileHiddenIds, DefaultRightTileButtonOrder)),
             "RightTileButtonGapPixels=" + this.RightTileButtonGapPixels.ToString(CultureInfo.InvariantCulture),
             "RightTileGroupOffsetY=" + this.RightTileGroupOffsetY.ToString(CultureInfo.InvariantCulture),
             "RightTileMouseClickThroughEnabled=" + this.RightTileMouseClickThroughEnabled,
@@ -3575,6 +3621,12 @@ internal sealed class WidgetSettings
         if (string.Equals(key, "LeftDockAutoArrangeEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out boolValue))
         {
             settings.LeftDockAutoArrangeEnabled = boolValue;
+            return;
+        }
+
+        if (string.Equals(key, "LeftDockHiddenIds", StringComparison.OrdinalIgnoreCase))
+        {
+            settings.LeftDockHiddenIds = NormalizeHiddenColumnIds(value.Split(','), DefaultLeftDockButtonOrder);
             return;
         }
 
@@ -4788,6 +4840,12 @@ internal sealed class WidgetSettings
             return;
         }
 
+        if (string.Equals(key, "RightTileHiddenIds", StringComparison.OrdinalIgnoreCase))
+        {
+            settings.RightTileHiddenIds = NormalizeHiddenColumnIds(value.Split(','), DefaultRightTileButtonOrder);
+            return;
+        }
+
         if (string.Equals(key, "RightTileButtonOrder", StringComparison.OrdinalIgnoreCase))
         {
             settings.RightTileButtonOrder = NormalizeRightTileButtonOrder(
@@ -5324,6 +5382,7 @@ internal sealed class WidgetSettings
     internal static void RunCompatibilitySelfTest()
     {
         RunColumnArrangementSettingsSelfTest();
+        RunColumnVisibilitySelfTest();
         RunRetiredSettingsSchema85MigrationSelfTest();
         RunRetiredSettingsSchema86MigrationSelfTest();
         RunChinaEgressGuardSchema87MigrationSelfTest();
@@ -5792,6 +5851,8 @@ internal sealed class WidgetSettings
 
     private static void ApplyFullRoundTripCoherentSentinels(WidgetSettings settings)
     {
+        settings.LeftDockHiddenIds = new string[] { "Captions", "Network" };
+        settings.RightTileHiddenIds = new string[] { "Cpu", "DeepSeekQuota" };
         // 统一间距模式打开时，两侧间距与整列偏移由 Normalize 改写成派生值，通用哨兵会在加载后
         // 对不上。模式本身的行为由 SideColumnBalance 的专项自检覆盖，这里只保证持久化往返可比。
         settings.UnifiedColumnSpacingEnabled = false;
@@ -5807,13 +5868,13 @@ internal sealed class WidgetSettings
         settings.GuardOfflineThresholdMinutes = 5;
         settings.GuardPowerModeOverrideHours = 7;
         // Generic string-array sentinels are metric IDs and are invalid for the left dock (and
-        // incomplete for the eleven-tile column). Full legal permutations keep Clone/Save/Load testing
+        // incomplete for the thirteen-tile column). Full legal permutations keep Clone/Save/Load testing
         // focused on persistence instead of intentionally triggering order repair.
         settings.LeftDockButtonOrder = new string[] { "SystemDay", "ResetSpeed", "CodexIq", "Guard", "SpecBoard", "Network", "Captions" };
         settings.RightTileButtonOrder = new string[]
         {
             "DeepSeekQuota", "ClaudeQuota", "CodexQuota", "Guard", "Power", "Npu",
-            "Gpu", "Network", "Disk", "Memory", "Cpu"
+            "Gpu", "Network", "Disk", "Memory", "Cpu", "AntigravityGeminiQuota", "AntigravityClaudeGptQuota"
         };
         settings.CloudEndpointTargets = new string[]
         {
@@ -5830,6 +5891,58 @@ internal sealed class WidgetSettings
             "target|RoundTrip Ping|1.0.0.1|1",
             "target|Disabled Ping|8.8.4.4|0"
         };
+    }
+
+    private static void RunColumnVisibilitySelfTest()
+    {
+        WidgetSettings settings = CreateDefaults();
+        AssertLayout(settings.LeftDockHiddenIds.Length == 0 && settings.RightTileHiddenIds.Length == 0, "module visibility defaults");
+        foreach (string id in DefaultLeftDockButtonOrder)
+        {
+            settings.LeftDockHiddenIds = new string[] { id };
+            EdgeDockTabRole role;
+            AssertLayout(LeftDockLayout.TryParseRoleId(id, out role) &&
+                !LeftDockLayout.IsRoleEnabled(settings, role) &&
+                LeftDockLayout.IsPresentationBlocked(settings, role, false, false) &&
+                LeftDockLayout.ResolveEnabledQueue(settings).Length == DefaultLeftDockButtonOrder.Length - 1,
+                "left module hidden individually: " + id);
+        }
+        foreach (string id in DefaultRightTileButtonOrder)
+        {
+            settings.RightTileHiddenIds = new string[] { id };
+            AssertLayout(!MetricTileForm.IsTileEnabled(settings, IndexOfMetricTile(id)) &&
+                MetricTileForm.ResolveEnabledTileOrder(settings).Length == DefaultRightTileButtonOrder.Length - 1,
+                "right module hidden individually: " + id);
+        }
+        settings.LeftDockHiddenIds = new string[] { "captions", "unknown", "CAPTIONS" };
+        settings.RightTileHiddenIds = new string[] { "cpu", "unknown", "CPU" };
+        settings.Normalize();
+        WidgetSettings clone = settings.Clone();
+        clone.LeftDockHiddenIds[0] = "Network";
+        clone.RightTileHiddenIds[0] = "Memory";
+        AssertLayout(settings.LeftDockHiddenIds.Length == 1 && settings.LeftDockHiddenIds[0] == "Captions" &&
+            settings.RightTileHiddenIds.Length == 1 && settings.RightTileHiddenIds[0] == "Cpu", "visibility normalization and clone isolation");
+        string root = Path.Combine(Path.GetTempPath(), "DCA-visibility-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string path = Path.Combine(root, "settings.ini");
+            settings.SaveToPath(path, false);
+            WidgetSettings loaded = LoadFromPath(path, false);
+            AssertLayout(loaded.IsColumnModuleHidden(true, "Captions") && loaded.IsColumnModuleHidden(false, "Cpu"), "visibility roundtrip");
+            File.WriteAllLines(path, new string[] { "Version=108", "LeftDockButtonOrder=Captions,Network" }, SharedEncoding.Utf8NoBom);
+            loaded = LoadFromPath(path, false);
+            AssertLayout(loaded.LeftDockHiddenIds.Length == 0 && loaded.RightTileHiddenIds.Length == 0 && loaded.LeftDockButtonOrder[0] == "Captions", "visibility migration preserves order and defaults visible");
+        }
+        finally { Directory.Delete(root, true); }
+        settings.LeftDockHiddenIds = (string[])DefaultLeftDockButtonOrder.Clone();
+        settings.RightTileHiddenIds = (string[])DefaultRightTileButtonOrder.Clone();
+        SideColumnBalance.ApplyUnifiedColumnSpacing(settings);
+        AssertLayout(LeftDockLayout.ResolveEnabledQueue(settings).Length == 0 && MetricTileForm.ResolveEnabledTileOrder(settings).Length == 0, "all modules hidden");
+        settings.LeftDockHiddenIds = new string[0];
+        settings.RightTileHiddenIds = new string[0];
+        AssertLayout(LeftDockLayout.ResolveEnabledQueue(settings).Length == DefaultLeftDockButtonOrder.Length && MetricTileForm.ResolveEnabledTileOrder(settings).Length == DefaultRightTileButtonOrder.Length, "all modules restored");
+        Console.WriteLine("Column visibility: PASS each module, all hidden/restored, normalization, clone, save/load, schema 108 migration");
     }
 
     private static void RunColumnArrangementSettingsSelfTest()
@@ -5875,7 +5988,7 @@ internal sealed class WidgetSettings
                 new string[]
                 {
                     "ClaudeQuota", "Cpu", "Memory", "Disk", "Network", "Gpu", "Npu",
-                    "Power", "Guard", "CodexQuota", "DeepSeekQuota"
+                    "Power", "Guard", "CodexQuota", "DeepSeekQuota", "AntigravityGeminiQuota", "AntigravityClaudeGptQuota"
                 }) &&
             repaired.LeftDockButtonGapPixels == MinColumnButtonGapPixels &&
             repaired.RightTileButtonGapPixels == MaxColumnButtonGapPixels &&
@@ -7145,9 +7258,9 @@ internal sealed class WidgetSettings
         AssertLayout(
             defaults.RightTileMouseClickThroughEnabled &&
             defaults.GeniusProgrammerEasterEggEnabled &&
-            defaults.MetricTileLeftX.Length == 11 &&
-            defaults.MetricTileBottomY.Length == 11 &&
-            Array.IndexOf(defaults.RightTileButtonOrder, "DeepSeekQuota") == defaults.RightTileButtonOrder.Length - 1,
+            defaults.MetricTileLeftX.Length == MetricTileCount &&
+            defaults.MetricTileBottomY.Length == MetricTileCount &&
+            Array.IndexOf(defaults.RightTileButtonOrder, "DeepSeekQuota") == 10,
             "right-tile click-through, quota easter egg and DeepSeek tile should default on/in-order");
 
         string root = Path.Combine(Path.GetTempPath(), "DesktopCodexAssistant-right-tile-v93-" + Guid.NewGuid().ToString("N"));

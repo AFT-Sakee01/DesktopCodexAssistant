@@ -135,6 +135,19 @@ internal sealed partial class SystemDayBoardForm : LayeredWidgetFormBase
     internal void SyncLeftDockTab()
     {
         if (this.IsDisposed) return;
+        if (!LeftDockLayout.IsRoleEnabled(this.CurrentSettings, EdgeDockTabRole.SystemDay))
+        {
+            HideBoardIfVisible();
+            if (this.dockTab != null && !this.dockTab.IsDisposed)
+            {
+                // Fullscreen recovery can call ShowTab directly, so its cloned settings must also
+                // carry the persistent gate before the owner returns from this hidden branch.
+                this.dockTab.ApplyRuntimeSettings(this.CurrentSettings, EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.SystemDay));
+                this.dockTab.HideTab();
+            }
+            return;
+        }
+
         if (!this.IsLeftDocked)
         {
             DisposeDockTab();
@@ -170,7 +183,7 @@ internal sealed partial class SystemDayBoardForm : LayeredWidgetFormBase
     private void OnDockTabHoverEntered(object sender, EventArgs e)
     {
         if (this.IsDisposed || !this.IsLeftDocked || this.Visible ||
-            LeftDockLayout.IsPresentationBlocked(this.displaySuspended, this.hiddenForFullscreen) ||
+            LeftDockLayout.IsPresentationBlocked(this.CurrentSettings, EdgeDockTabRole.SystemDay, this.displaySuspended, this.hiddenForFullscreen) ||
             OutsideClickDismissalMonitor.ShouldSuppressTabReopen(this.outsideClickCollapseUtc, DateTime.UtcNow)) return;
         this.outsideClickCollapseUtc = DateTime.MinValue;
         this.dockPointerLeftUtc = DateTime.MinValue;
@@ -204,7 +217,7 @@ internal sealed partial class SystemDayBoardForm : LayeredWidgetFormBase
 
     internal void ShowBoard()
     {
-        if (LeftDockLayout.IsPresentationBlocked(this.displaySuspended, this.hiddenForFullscreen)) return;
+        if (LeftDockLayout.IsPresentationBlocked(this.CurrentSettings, EdgeDockTabRole.SystemDay, this.displaySuspended, this.hiddenForFullscreen)) return;
         if (this.owner != null) this.owner.PrepareForSystemDayBoardOverlayShow();
         Action collapse = this.CollapseOtherLeftDockOverlays;
         if (collapse != null) collapse();

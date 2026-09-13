@@ -4,12 +4,12 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 
-// Test-only render harness for --render-tilecolumn. Paints the eleven tiles (normal and hovered
-// states) and every one of the eleven expanded panels to PNGs so the layout can be reviewed
+// Test-only render harness for --render-tilecolumn. Paints the thirteen tiles (normal and hovered
+// states) and every one of the thirteen expanded panels to PNGs so the layout can be reviewed
 // without running the app: none of these windows is reachable from the Start menu and the panel only
 // exists while the cursor is on its tile.
 //
-// The tiles are separate windows now, so the "column" image is composited here from the eleven tile
+// The tiles are separate windows now, so the "column" image is composited here from the thirteen tile
 // bitmaps at their auto-column offsets — that is what the default placement actually looks like.
 internal sealed partial class MetricTileForm
 {
@@ -54,7 +54,7 @@ internal sealed partial class MetricTileForm
                 if (id == MetricTileId.Cpu ||
                     id == MetricTileId.Power ||
                     id == MetricTileId.CodexQuota ||
-                    id == MetricTileId.ClaudeQuota)
+                    id == MetricTileId.ClaudeQuota || MetricTileModel.IsAntigravityTile(id))
                 {
                     panel.SetBurnInVisualState(BurnInVisualLevel.LevelTwo, false);
                     using (Bitmap bitmap = new Bitmap(panel.Width, panel.Height, PixelFormat.Format32bppPArgb))
@@ -72,6 +72,13 @@ internal sealed partial class MetricTileForm
             }
         }
 
+        RenderExpandedSample(outputDir, large, feed, MetricTileId.AntigravityGeminiQuota, false, "tileexpand-antigravity-large.png");
+        feed.AntigravityQuota = new AntigravityQuotaSnapshot();
+        RenderExpandedSample(outputDir, settings, feed, MetricTileId.AntigravityGeminiQuota, false, "tileexpand-antigravity-unknown.png");
+        feed.AntigravityQuota = AntigravityQuotaSelfTest.Sample();
+        feed.AntigravityQuota.ClaudeGpt.FiveHour.RemainingPercent = 0;
+        feed.AntigravityQuota.ClaudeGpt.Weekly.RemainingPercent = 0;
+        RenderExpandedSample(outputDir, settings, feed, MetricTileId.AntigravityClaudeGptQuota, false, "tileexpand-antigravity-zero.png");
         RenderQuotaEasterEggSamples(outputDir, settings, feed);
         RenderPowerCareSamples(outputDir, settings);
     }
@@ -189,6 +196,7 @@ internal sealed partial class MetricTileForm
     private static MetricTileFeed BuildSampleFeed()
     {
         MetricTileFeed feed = new MetricTileFeed();
+        feed.AntigravityQuota = AntigravityQuotaSelfTest.Sample();
         PerfSnapshot s = feed.Snapshot;
         s.CpuName = "Snapdragon(R) X2 Elite Extreme - X2E94100";
         s.CpuPercent = 32.0;

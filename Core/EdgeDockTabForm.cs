@@ -118,7 +118,7 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
 
     protected override bool CanRenderLayeredWindow()
     {
-        return !LeftDockLayout.IsPresentationBlocked(this.displaySuspended, this.hiddenForFullscreen);
+        return !LeftDockLayout.IsPresentationBlocked(this.CurrentSettings, this.settingsRole, this.displaySuspended, this.hiddenForFullscreen);
     }
 
     internal Func<Point> CursorPositionProviderForTest
@@ -198,7 +198,7 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
             this.Size = desired;
         }
 
-        if (this.Visible && !LeftDockLayout.IsPresentationBlocked(this.displaySuspended, this.hiddenForFullscreen))
+        if (this.Visible && !LeftDockLayout.IsPresentationBlocked(this.CurrentSettings, this.settingsRole, this.displaySuspended, this.hiddenForFullscreen))
         {
             PositionAtLeftEdge(this.anchorCenterY);
             RenderLayeredWindow();
@@ -216,7 +216,7 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
         this.anchorCenterY = centerY;
         this.Size = GetDesiredSize();
         PositionAtLeftEdge(centerY);
-        if (LeftDockLayout.IsPresentationBlocked(this.displaySuspended, this.hiddenForFullscreen))
+        if (LeftDockLayout.IsPresentationBlocked(this.CurrentSettings, this.settingsRole, this.displaySuspended, this.hiddenForFullscreen))
         {
             this.hoverTimer.Stop();
             this.hovered = false;
@@ -314,7 +314,7 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
     public void RefreshBurnInPosition()
     {
         if (this.Visible &&
-            !LeftDockLayout.IsPresentationBlocked(this.displaySuspended, this.hiddenForFullscreen) &&
+            !LeftDockLayout.IsPresentationBlocked(this.CurrentSettings, this.settingsRole, this.displaySuspended, this.hiddenForFullscreen) &&
             BurnInProtection.ShouldRefreshPosition(ref this.burnInSlot))
         {
             PositionAtLeftEdge(this.anchorCenterY);
@@ -324,7 +324,7 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
     private void OnHoverTick(object sender, EventArgs e)
     {
         RefreshNightScheduleAtExistingTick();
-        if (!this.Visible || LeftDockLayout.IsPresentationBlocked(this.displaySuspended, this.hiddenForFullscreen))
+        if (!this.Visible || LeftDockLayout.IsPresentationBlocked(this.CurrentSettings, this.settingsRole, this.displaySuspended, this.hiddenForFullscreen))
         {
             return;
         }
@@ -754,6 +754,20 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
                 {
                     throw new InvalidOperationException("Edge dock lifecycle explicit recovery show failed.");
                 }
+
+                WidgetSettings hidden = settings.Clone();
+                hidden.LeftDockHiddenIds = new string[] { roles[i].ToString() };
+                tab.ApplyRuntimeSettings(hidden, ResolveQueueAccent(roles[i]));
+                tab.ShowTab(center);
+                tab.SetDisplaySuspended(true);
+                tab.SetDisplaySuspended(false);
+                tab.SetHiddenForFullscreen(true);
+                tab.SetHiddenForFullscreen(false);
+                tab.ShowTab(center);
+                if (tab.Visible || tab.hoverTimer.Enabled) throw new InvalidOperationException("Saved module hidden state lost across recovery.");
+                tab.ApplyRuntimeSettings(settings, ResolveQueueAccent(roles[i]));
+                tab.ShowTab(center);
+                if (!tab.Visible || !tab.hoverTimer.Enabled) throw new InvalidOperationException("Saved module visibility restore failed.");
 
                 tab.HideTab();
             }

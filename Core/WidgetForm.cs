@@ -744,7 +744,8 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
             GeneratedAtUtc = DateTime.UtcNow,
             Codex = codex,
             Claude = claude,
-            DeepSeek = DeepSeekBalanceMonitor.GetSnapshot()
+            DeepSeek = DeepSeekBalanceMonitor.GetSnapshot(),
+            Antigravity = AntigravityQuotaMonitor.GetSnapshot()
         };
     }
 

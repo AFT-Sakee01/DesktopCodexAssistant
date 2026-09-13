@@ -79,6 +79,23 @@ internal static class Program
             return RunCtfmonRestartHelperCommand(args);
         }
 
+        if (HasArg(args, "--antigravity-quota"))
+        {
+            NativeMethods.AttachToParentConsole();
+            AntigravityQuotaSnapshot quota = AntigravityQuotaReader.Read(CancellationToken.None);
+            Dictionary<string, object> payload = quota.ToPayload();
+            payload["schema_version"] = 1;
+            payload["product_version"] = ProductIdentity.Version;
+            Console.WriteLine(new JavaScriptSerializer().Serialize(payload));
+            return quota.Connected ? 0 : 2;
+        }
+        if (HasArg(args, "--test-antigravity-quota"))
+        {
+            NativeMethods.AttachToParentConsole();
+            AntigravityQuotaSelfTest.Run();
+            return 0;
+        }
+
         if (HasArg(args, "--balances"))
         {
             return DumpAiBalances();
@@ -910,6 +927,7 @@ internal static class Program
             RunNamedSelfTest("DeepSeekServiceMonitor", DeepSeekServiceMonitor.RunSelfTest);
             RunNamedSelfTest("DeepSeekBalanceMonitor", DeepSeekBalanceMonitor.RunSelfTest);
             RunNamedSelfTest("AiBalanceShareProtocol", AiBalanceShareProtocol.RunSelfTest);
+            RunNamedSelfTest("AntigravityQuota", AntigravityQuotaSelfTest.Run);
             RunNamedSelfTest("CommandLineHelp", CommandLineHelp.RunSelfTest);
             RunNamedSelfTest("GuardControlProtocol", GuardControlProtocol.RunSelfTest);
             RunNamedSelfTest("ServiceAlertDebouncer", ServiceAlertDebouncer.RunSelfTest);
@@ -2046,6 +2064,7 @@ internal sealed class AiBalanceShareSnapshot
     public RadarTileSnapshot Codex { get; set; }
     public RadarTileSnapshot Claude { get; set; }
     public DeepSeekBalanceSnapshot DeepSeek { get; set; }
+    public AntigravityQuotaSnapshot Antigravity { get; set; }
 }
 
 internal static class AiBalanceShareProtocol
@@ -2094,6 +2113,7 @@ internal static class AiBalanceShareProtocol
         root["codex"] = BuildQuotaPayload(snapshot.Codex, "codex");
         root["claude"] = BuildQuotaPayload(snapshot.Claude, "claude");
         root["deepseek"] = BuildDeepSeekPayload(snapshot.DeepSeek);
+        root["antigravity"] = (snapshot.Antigravity ?? new AntigravityQuotaSnapshot()).ToPayload();
         return new JavaScriptSerializer().Serialize(root);
     }
 

@@ -54,6 +54,19 @@ internal sealed partial class NetworkMonitorForm
             return;
         }
 
+        if (!LeftDockLayout.IsRoleEnabled(this.CurrentSettings, EdgeDockTabRole.Network))
+        {
+            HideDockedPanel();
+            if (this.dockTab != null && !this.dockTab.IsDisposed)
+            {
+                // Fullscreen recovery can call ShowTab directly, so its cloned settings must also
+                // carry the persistent gate before the owner returns from this hidden branch.
+                this.dockTab.ApplyRuntimeSettings(this.CurrentSettings, EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.Network));
+                this.dockTab.HideTab();
+            }
+            return;
+        }
+
         if (this.dockTab == null || this.dockTab.IsDisposed)
         {
             this.dockTab = new EdgeDockTabForm(
@@ -87,7 +100,7 @@ internal sealed partial class NetworkMonitorForm
     private void OnDockTabHoverEntered(object sender, EventArgs e)
     {
         if (this.IsDisposed || this.Visible ||
-            LeftDockLayout.IsPresentationBlocked(this.displaySuspended, this.hiddenForFullscreen))
+            LeftDockLayout.IsPresentationBlocked(this.CurrentSettings, EdgeDockTabRole.Network, this.displaySuspended, this.hiddenForFullscreen))
         {
             return;
         }
@@ -188,7 +201,7 @@ internal sealed partial class NetworkMonitorForm
 
     private void ShowDockedPanel()
     {
-        if (LeftDockLayout.IsPresentationBlocked(this.displaySuspended, this.hiddenForFullscreen))
+        if (LeftDockLayout.IsPresentationBlocked(this.CurrentSettings, EdgeDockTabRole.Network, this.displaySuspended, this.hiddenForFullscreen))
         {
             return;
         }

@@ -47,7 +47,8 @@ internal static class BoundedHttpTextReader
         HttpWebRequest request,
         int maxBodyBytes,
         int deadlineMs,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        byte[] requestBody = null)
     {
         if (request == null)
         {
@@ -77,6 +78,15 @@ internal static class BoundedHttpTextReader
             {
                 try
                 {
+                    // POST bodies must be written AFTER headers/timeouts are configured and under
+                    // the same abort deadline as the response. HttpWebRequest rejects header changes
+                    // after GetRequestStream, and an unbounded body write defeats cancellation.
+                    if (requestBody != null)
+                    {
+                        request.ContentLength = requestBody.Length;
+                        using (Stream stream = request.GetRequestStream())
+                            stream.Write(requestBody, 0, requestBody.Length);
+                    }
                     response = (HttpWebResponse)request.GetResponse();
                 }
                 catch (WebException ex)

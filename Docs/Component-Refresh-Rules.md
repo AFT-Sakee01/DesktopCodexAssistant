@@ -1,6 +1,6 @@
 # 组件刷新规则
 
-适用版本：2.0.0.95
+适用版本：2.0.1.00
 
 本文是全项目刷新间隔、timer 所有权、手动刷新、网络事件、单飞、冷却和暂停恢复策略的唯一事实源。
 
@@ -59,7 +59,8 @@ DNS 检测：
 | 应用窗口事件 | 前台窗口 Hook 始终启用；只有全屏/最大化/遮挡可见性模式才启用对象 Hook 和主采样周期完整枚举。事件按 HWND 合并，125 ms 批处理，每批最多 64 项，队列上限 256 项；溢出退化为一次完整枚举。同产品测试/辅助进程的窗口事件按 PID 身份缓存过滤。 |
 | 昂贵硬件 | GPU/NPU 按 1/2/5 s 独立 deadline；不能被更快的 CPU tick 放大。 |
 | 设置热加载 | `settings.ini` 由 `FileSystemWatcher` 与主 tick 的修改时间检查共同覆盖。 |
-| 右侧 tiles | 11 个 `MetricTileForm` 只消费同一次 feed；方块和 hover expand 不自行采样。 |
+| 设置额度提示 | 设置窗口可见时，`WidgetForm.PushMetricTileFeed` 用既有主 tick 的缓存 feed 调用 `Win11SettingsForm.UpdateQuotaReadings`；右侧全部隐藏时仍读取一次缓存供恢复提示。只在“有/无读数”状态变化时更新控件，不新建 timer、不触发查询、不持久化提示。关闭设置窗口后不分发。 |
+| 右侧 tiles | 13 个 `MetricTileForm` 只消费同一次 feed；方块和 hover expand 不自行采样。 |
 | 左侧 docks | 7 个 `EdgeDockTabForm` 复用各自既有 hover tick；展开 board 的业务刷新由 owner 管理。 |
 | 全屏 | 隐藏 visible tiles/tabs/boards/Operation；不停止 Radar/Power headless backend。 |
 | 显示恢复 | 首轮延迟 350 ms，最多 3 轮；后续重试 1500 ms。重枚举 work-area、重建 visible layered resources、重定位并强制刷新。 |
@@ -72,7 +73,7 @@ DNS 检测：
 
 - 两级防烧屏默认开启：`BurnInLevelOneIdleSeconds = 10` 后进入一级，随后 `BurnInLevelTwoDelaySeconds = 30` 后进入二级；允许范围分别为 1-300 秒和 1-600 秒。
 - 防烧屏复用 hidden `WidgetForm` 的静止交互轮询和七个 `EdgeDockTabForm` 的 120 ms hover tick，不新增 timer。一级/二级激活后，纯鼠标移动只驱动左 tab 局部恢复，或让右侧 tile/expand 整组恢复亮度与原始强调色；二级真实状态仍锁定，所以白色/中性文字继续隐藏，离开右侧组后重新反色。进入二级的边沿立即收起当前 hover expand。点击、滚轮、键盘输入、显示挂起与布局编辑会归零状态并重新计时。
-- 右侧 11 个 tile 与 hover expand 默认设置 `WS_EX_TRANSPARENT` 以穿透点击；hover 继续复用光标位置轮询，不新增 hook/timer。额度彩蛋状态机同样只消费已发布快照，已知空→恢复只登记一次，第一次展开后清除；彩蛋文字只由展开窗绘制，常驻 tile 不绘制。
+- 右侧 13 个 tile 与 hover expand 默认设置 `WS_EX_TRANSPARENT` 以穿透点击；hover 继续复用光标位置轮询，不新增 hook/timer。额度彩蛋状态机同样只消费已发布快照，已知空→恢复只登记一次，第一次展开后清除；彩蛋文字只由展开窗绘制，常驻 tile 不绘制。
 - hidden host 只协调防烧屏状态，不提交像素；headless owners 不进入 hover、click-through、burn-in 或 Z-order 轮询。
 
 ## 4. Codex / Claude Radar headless owner
@@ -290,7 +291,7 @@ DNS 检测：
 | 预览 | 变更后 75 ms debounce 应用，避免每个控件事件直接写运行时。 |
 | 保存/取消 | 保存写 `settings.ini`；取消或异常关闭回滚打开时 baseline。 |
 | 全局热键 | 只有 hidden `WidgetForm` 注册；设置变更先注销再按规范化签名注册。 |
-| 全局布局 | 恰好 19 项：Operation、7 个 left dock tabs、11 个 right tiles。board、Settings、hidden host、headless owners 和 hover expand 不进入清单。 |
+| 全局布局 | 恰好 21 项：Operation、7 个 left dock tabs、13 个 right tiles。board、Settings、hidden host、headless owners 和 hover expand 不进入清单。 |
 | 显示器 | 保存 `Screen.DeviceName`；主显示/work-area 继续作为右 tile 基线。 |
 | Radar | 配置 Codex 数据 family/模型/源/周期、Codex 与 Claude 官方额度、DeepSeek DPAPI 凭据入口、服务与健康测试；不提供 Claude 社区模型/fallback 或 owner 可见几何。 |
 | Power compatibility | `PowerThermalIntegratedEnabled` UI 隐藏，只兼容旧设置。 |
@@ -307,5 +308,11 @@ GFW、Clean IP 和 Radar 随机测试的“立即刷新”递增对应 token；o
 3. visible surface 是否只读快照，且 hidden/headless 对象未进入绘制与交互 tick。
 4. 全屏与显示关闭是否区分：全屏只隐藏表面，显示/会话/挂起才暂停对应 backend。
 5. Network 是否仍为 Dock-only，Clean IP 是否仍由共享 reader 提供。
-6. 全局布局是否仍恰好 19 项。
+6. 全局布局是否仍恰好 21 项。
 7. 是否需要运行 `--test`、`--test-layout`、`--test-settings-bindings`、`--test-display-recovery`、`--test-radar-display-lifecycle`、`--test-operation-panel` 或对应 board render。
+
+## Antigravity 本地额度刷新
+
+`AntigravityQuotaMonitor` 复用 headless Radar 的现有 tick，不增加 UI 采样定时器；随机 Radar 测试模式下不启动真实读取。每个进程仅一条后台请求，正常 `NormalRefreshSeconds = 60`，失败/未运行 `ErrorRefreshSeconds = 120`；网络变化及共享手动刷新使 deadline 到期，owner 启动/恢复也请求尽快刷新。运行中的读取不并发重复。
+
+WMI 枚举设置 3 秒超时，总端口探测预算 12 秒，最多 4 个进程候选、8 个 PID 所属 loopback 端口；单个 POST 2.5 秒，响应最多 64 KiB 且严格 UTF-8。`BoundedHttpTextReader.Execute` 的可选 requestBody 在设置请求属性之后、统一 deadline/cancellation 以内写入。挂起/退出取消请求并禁止迟到提交，恢复沿用 owner generation；快照超过 3 分钟转为 STALE/unknown。失败不沿用旧账户额度，不落盘。绘制、设置提示与 `--balances` 只读内存；独立 `--antigravity-quota` 明确执行一次读取。

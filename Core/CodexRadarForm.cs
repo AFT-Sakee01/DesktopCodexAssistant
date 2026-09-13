@@ -823,6 +823,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
     {
         if (this.ownerOperationGeneration.StartOrResume())
         {
+            AntigravityQuotaMonitor.RequestRefresh();
             ResetOwnerSingleFlightFlags();
         }
     }
@@ -3705,6 +3706,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
     {
         DeepSeekServiceMonitor.RequestRefresh(trigger);
         DeepSeekBalanceMonitor.RequestRefresh(trigger);
+        AntigravityQuotaMonitor.RequestRefresh();
     }
 
     private void RefreshDeepSeekServiceIfNeeded()
@@ -3722,6 +3724,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             {
                 RequestCodexRadarRenderFromAnyThread(lease);
             });
+        AntigravityQuotaMonitor.RefreshIfNeeded(this.ownerOperationGeneration, lease);
         DeepSeekBalanceMonitor.RefreshIfNeeded(
             "codex_radar",
             "定时间隔",

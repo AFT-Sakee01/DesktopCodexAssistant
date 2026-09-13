@@ -149,6 +149,9 @@
     "Settings/Win11SettingsForm.cs",
     "Core/BridgeProtocol.cs",
     "Core/CaptionBridgeClient.cs",
-    "Core/CaptionsBoardForm.Commands.cs"
+    "Core/CaptionsBoardForm.Commands.cs",
+    "Core/AntigravityQuotaMonitor.cs",
+    "Core/AntigravityQuotaSelfTest.cs",
+    "Core/MetricTileExpandForm.Antigravity.cs"
   ]
 }
