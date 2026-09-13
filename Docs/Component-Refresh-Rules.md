@@ -1,6 +1,6 @@
 # 组件刷新规则
 
-适用版本：2.0.0.94
+适用版本：2.0.0.95
 
 本文是全项目刷新间隔、timer 所有权、手动刷新、网络事件、单飞、冷却和暂停恢复策略的唯一事实源。
 
@@ -271,6 +271,7 @@ DNS 检测：
 - `TranslatorCaptionReader.RefreshIntervalMs = 250`：既有 `WidgetForm` 字幕时钟触发后台单飞命名管道接收。UI 线程只调用 `GetSnapshot()` 和绘制；离线时停止快时钟，由主控制 tick 发现重连。显示挂起停止快时钟，恢复后重新读取。
 - 每次 UI 发起字幕接收前填写显示就绪状态。自动模式的 2 秒租约由独立程序维护；DCA 显示关闭、挂起、退出或不再续约时，独立字幕恢复。诊断与看板 status 请求不续约，不能抢占显示。
 - `TranslatorControlReader` 仍由 `WidgetForm` 显式启动和停止；看板 500 ms tick 调用其 2 秒门控刷新。刷新立即返回，只在后台查询状态；快照投影和绘制不做 I/O。
+- 字幕板显式启动得到运行确认后，立即经 `TranslationStarted` 回调恢复横幅开关、创建既有横幅并触发 `MaintainCaptionOverlay`；不等待设置 watcher 或主 tick。沿用 `KickCaptionPoll` 单飞、250 ms 快时钟与显示挂起规则，不新增 timer。
 - 控制命令经看板原有异步 operationRunning 闸门发送；模型、上下文和源语言由独立程序保存。DCA 设置里旧覆盖窗开关仅兼容保留，不再显示或执行。
 - `TranslatorKeepAliveEnabled` 沿用主 tick 的 30 秒单飞检查，只确保独立程序可连接。恢复后待命，不自行开始翻译，不操作 GenieX 或 Windows 字幕进程。
 - 字幕原文状态以独立程序 session/record_id/seq 与 after_article_seq 修订游标分页接收；旧客户端完成句分页仍兼容。DCA 断连保留游标和内存文章，重连不重复追加；新 session 从新游标开始。用户清除 DCA 文章不重置游标。原文/译文不写运行日志。

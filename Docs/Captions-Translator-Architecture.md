@@ -1,6 +1,6 @@
 # Captions translator architecture
 
-适用版本：2.0.0.94
+适用版本：2.0.0.95
 一句话定位：DCA 是独立 DCA-Livetranslator 的轻量字幕显示与控制客户端。
 
 ## Ownership
@@ -26,3 +26,10 @@ The menu uses DCA dark colors. Commands execute on workers under the board's exi
 Independent article has search, copy-current-sentence, source/translation/bilingual views and pause-on-scroll with return-to-latest. DCA's preview includes untranslated source statuses and retains its own 4000-entry ceiling; the independent full article holds 10000 source records. Neither is persisted automatically. New topic resets translation context and cancels stale work while retaining both articles. DCA clear is local and does not reset the translator's context.
 
 `display_hidden` suppresses DCA text/settled display while article revisions still arrive. `temporarily_hidden` is the user's toggle; idle hiding is separately computed by the independent engine. Diagnostics distinguish missing/unresolved capture, waiting for a model and failed translation; DCA connection readiness and shortcut conflicts are displayed. Retry/reconnect commands remain owner actions; DCA never launches ASR or hosts a second model.
+
+## Starting translation from the board
+`TranslatorControlReader.TryToggleTranslatorRunning` validates the command response's running flag rather than an independently refreshed cache. Explicit Start also restores a temporary remote hide using the existing bridge control, while preserving the selected output mode.
+
+On confirmed Start, `CaptionsBoardForm.CompleteTranslatorPresentation` persists `CaptionOverlayEnabled=true` and `CaptionOverlayDisplayEnabled=true`, preserving geometry and reading settings. The `TranslationStarted` callback routes through `OperationForm.CaptionTranslationStarted` to `WidgetForm.OnCaptionTranslationStarted`; the host immediately prepares its existing caption surface and requests normal presentation. No extra surface is introduced. With no actual caption text, the strip stays empty/hidden until text arrives.
+
+The board header's right side displays the green text “翻译程序已成功启动” after running-state confirmation. Failed startup does not enable the strip or claim success; pause clears the confirmation. Save failure remains visible as a settings error and does not notify the host with stale preferences. Output is still subject to selected routing and display suspension.

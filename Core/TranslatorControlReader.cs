@@ -65,7 +65,20 @@ internal sealed class TranslatorControlReader : IDisposable
         string value=kind==SettingChangeKind.ContextAware?b.ToString():kind==SettingChangeKind.NumContexts?n.ToString(System.Globalization.CultureInfo.InvariantCulture):text;
         return CaptionBridgeClient.Command(command,value,true,out detail);
     }
-    internal bool TryToggleTranslatorRunning(bool start,out string detail){return CaptionBridgeClient.Command(start?"start":"pause",null,start,out detail);}
+    internal bool TryToggleTranslatorRunning(bool start,out string detail)
+    {
+        BridgeSnapshot reply;
+        if(!CaptionBridgeClient.Command(start?"start":"pause",null,start,out detail,out reply))return false;
+        // Check this command's response, not the shared cache: an overlapping poll may still carry
+        // the pre-start state. Process launch/IPC acknowledgement alone does not prove capture started.
+        if(reply.running!=start){detail=start?"翻译程序尚未进入运行状态":"翻译程序尚未暂停";return false;}
+        if(start&&reply.temporarily_hidden)
+        {
+            if(!CaptionBridgeClient.Command("toggle_hidden",null,false,out detail,out reply))return false;
+            if(reply.temporarily_hidden){detail="翻译已启动，但字幕显示尚未恢复";return false;}
+        }
+        return true;
+    }
     internal bool TryApplyCaptionLanguage(string language,out string detail){return CaptionBridgeClient.Command("source_language",language,true,out detail);}
     internal static bool TryOpenSettings(out string detail){return CaptionBridgeClient.Command("settings",null,true,out detail);}
     internal static bool TryStartMonitoredService(MonitoredServiceKind kind,out string detail){return CaptionBridgeClient.Command("ensure_services",null,true,out detail);}

@@ -387,6 +387,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         {
             return EnsureCaptionOverlaySurface();
         };
+        this.operationForm.CaptionTranslationStarted = OnCaptionTranslationStarted;
         // ApplyRuntimeSettings runs before childWindowLifecycleStarted so the hidden host can
         // establish its own HWND safely. Build the canonical tile set only after every data owner
         // and board provider is connected; otherwise a cold start has no later creation path.
@@ -2290,6 +2291,25 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
     //
     // This tick still kicks a poll: while the translator is down the fast clock is stopped, and
     // this is what notices it come back up.
+    private void OnCaptionTranslationStarted(WidgetSettings settings)
+    {
+        if (this.IsDisposed || this.CurrentSettings == null) return;
+        // Start must not wait for the settings watcher or the slower host maintenance tick. Apply
+        // only the two persisted display flags, prepare the existing surface and kick a normal
+        // single-flight poll; suspend/readiness rules remain owned by the existing presentation path.
+        this.CurrentSettings.CaptionOverlayEnabled = settings.CaptionOverlayEnabled;
+        this.CurrentSettings.CaptionOverlayDisplayEnabled = settings.CaptionOverlayDisplayEnabled;
+        CaptionOverlayForm overlay = EnsureCaptionOverlaySurface();
+        if (overlay != null)
+        {
+            overlay.ApplySettings(this.CurrentSettings);
+            overlay.SetDisplaySuspended(this.captionDisplaySuspended);
+        }
+        BridgeSnapshot reply = CaptionBridgeClient.Cached();
+        if (reply != null && reply.running) this.captionReader.ApplyRemote(reply);
+        MaintainCaptionOverlay();
+    }
+
     private void MaintainCaptionOverlay()
     {
         if (this.CurrentSettings == null)

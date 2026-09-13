@@ -174,13 +174,15 @@ internal sealed partial class CaptionsBoardForm
             g.DrawString(statusText, bodyFont, statusBrush, new Rectangle(statusLeft + dotSize + S(5), bounds.Top, S(70), bounds.Height), near);
         }
 
-        if (this.snapshot.LastSuccessKnown)
+        bool started = this.translationStartConfirmed && this.snapshot.IsRunning;
+        if (started || this.snapshot.LastSuccessKnown)
         {
-            string sinceText = "距上次成功 " + FormatElapsed(DateTime.Now - this.snapshot.LastSuccessLocal);
-            using (SolidBrush mutedBrush = new SolidBrush(DesignTokens.Colors.GlyphMuted))
+            string sinceText = started ? "翻译程序已成功启动" : "距上次成功 " + FormatElapsed(DateTime.Now - this.snapshot.LastSuccessLocal);
+            using (SolidBrush mutedBrush = new SolidBrush(started ? DesignTokens.Colors.Success : DesignTokens.Colors.GlyphMuted))
             using (StringFormat far = CreateFormat(StringAlignment.Far))
             {
-                g.DrawString(sinceText, monoFont, mutedBrush, bounds, far);
+                int rightLeft = statusLeft + dotSize + S(80);
+                g.DrawString(sinceText, monoFont, mutedBrush, new Rectangle(rightLeft, bounds.Top, Math.Max(1, bounds.Right - rightLeft), bounds.Height), far);
             }
         }
     }
@@ -1225,7 +1227,41 @@ internal sealed partial class CaptionsBoardForm
         VerifyServiceChipHitTargetsFollowServiceState(648, 400);
         VerifyHiddenStripDisablesPlacement(648, 400);
         VerifyArticlePaging(648, 400);
+        VerifyTranslatorStartPresentation();
         Console.WriteLine("Captions board layout: PASS hit targets, no overlap, zero-height alert strip when no failure, status-strip targets follow service state, hidden strip disables placement, article paging and empty state");
+    }
+
+    private static void VerifyTranslatorStartPresentation()
+    {
+        var settings = WidgetSettings.CreateDefaults();
+        settings.CaptionOverlayEnabled = settings.CaptionOverlayDisplayEnabled = false;
+        settings.CaptionOverlayFontSize = 28;
+        using (var form = new CaptionsBoardForm(null, settings, delegate { return null; }))
+        {
+            int writes = 0, notifications = 0;
+            Func<Action<WidgetSettings>, bool> persist = mutate =>
+            {
+                writes++; mutate(settings); form.ApplyRuntimeSettings(settings); return true;
+            };
+            form.TranslationStarted = value =>
+            {
+                if (!value.CaptionOverlayEnabled || !value.CaptionOverlayDisplayEnabled || value.CaptionOverlayFontSize != 28)
+                    throw new InvalidOperationException("Start did not restore display flags or changed reading preferences");
+                notifications++;
+            };
+            form.CompleteTranslatorPresentation(false, true, persist);
+            if (writes != 0 || notifications != 0 || form.translationStartConfirmed)
+                throw new InvalidOperationException("Failed start must not enable banner or report success");
+            form.CompleteTranslatorPresentation(true, true, persist);
+            if (writes != 1 || notifications != 1 || !form.translationStartConfirmed)
+                throw new InvalidOperationException("Confirmed start must request banner immediately and show success");
+            form.CompleteTranslatorPresentation(true, false, persist);
+            if (writes != 1 || notifications != 1 || form.translationStartConfirmed)
+                throw new InvalidOperationException("Pause must clear start notice without starting banner");
+            form.CompleteTranslatorPresentation(true, true, mutate => false);
+            if (notifications != 1) throw new InvalidOperationException("Failed settings save must not publish stale settings");
+        }
+        Console.WriteLine("Captions start: PASS confirmed start restores banner, preserves style, immediate owner notification, failure/pause gates");
     }
 
     private static void VerifyHitTargets(int logicalWidth, int logicalHeight)

@@ -382,7 +382,7 @@ internal sealed partial class CaptionsBoardForm
     // board last saw it. WidgetForm's file watcher picks the write up and re-applies it everywhere;
     // the overlay is pushed the new settings directly as well so the strip does not visibly lag a
     // tick behind the button that changed it.
-    private void PersistSettings(Action<WidgetSettings> mutate)
+    private bool PersistSettings(Action<WidgetSettings> mutate)
     {
         try
         {
@@ -398,12 +398,14 @@ internal sealed partial class CaptionsBoardForm
             }
 
             ApplyRuntimeSettings(settings);
+            return true;
         }
         catch (Exception ex)
         {
             Program.LogException(ex);
             this.statusNotice = "设置保存失败：" + ex.Message;
             RenderLayeredWindow();
+            return false;
         }
     }
 

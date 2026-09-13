@@ -18,6 +18,7 @@ internal sealed partial class OperationForm
     // on a surface that accepts clicks.
     internal Func<TranslatorCaptionReader> TranslatorCaptionReaderProvider;
     internal Func<CaptionOverlayForm> CaptionOverlayProvider;
+    internal Action<WidgetSettings> CaptionTranslationStarted;
 
     internal CaptionsBoardForm EnsureCaptionsBoardForm()
     {
@@ -26,6 +27,11 @@ internal sealed partial class OperationForm
             this.captionsBoardForm = new CaptionsBoardForm(this, this.CurrentSettings, ResolveTranslatorControlReader);
             this.captionsBoardForm.CaptionReaderProvider = ResolveTranslatorCaptionReader;
             this.captionsBoardForm.CaptionOverlayProvider = ResolveCaptionOverlay;
+            this.captionsBoardForm.TranslationStarted = delegate(WidgetSettings settings)
+            {
+                var notify = this.CaptionTranslationStarted;
+                if (notify != null) notify(settings);
+            };
             this.captionsBoardForm.CollapseOtherLeftDockOverlays = delegate
             {
                 HideNetworkDockedPanelIfVisible();

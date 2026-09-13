@@ -22,6 +22,9 @@ internal sealed partial class CaptionsBoardForm
             string path = Path.Combine(outputDir, "captions-board.png");
             RenderSampleSupport.SaveComposited(outputDir, Path.GetFileName(path), form.Width, form.Height, 255, form.DrawWindowContent);
             Console.WriteLine("Captions board -> " + path + " (" + form.Width + "x" + form.Height + ")");
+            form.translationStartConfirmed = true;
+            form.snapshot.RecentHistory.Clear();
+            RenderSampleSupport.SaveComposited(outputDir, "captions-board-started.png", form.Width, form.Height, 255, form.DrawWindowContent);
         }
     }
 

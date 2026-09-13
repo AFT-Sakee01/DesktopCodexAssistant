@@ -30,11 +30,17 @@ internal static class CaptionBridgeClient
     }
     internal static bool Command(string command, string value, bool ensureProcess, out string detail)
     {
+        BridgeSnapshot reply;
+        return Command(command, value, ensureProcess, out detail, out reply);
+    }
+    internal static bool Command(string command, string value, bool ensureProcess, out string detail, out BridgeSnapshot reply)
+    {
+        reply = null;
         detail = string.Empty;
         try
         {
             if (ensureProcess && !EnsureProcess(out detail)) return false;
-            BridgeSnapshot reply = Request(new BridgeRequest { command = command, value = value, request_id = Guid.NewGuid().ToString("N") });
+            reply = Request(new BridgeRequest { command = command, value = value, request_id = Guid.NewGuid().ToString("N") });
             detail = reply.ok ? string.Empty : reply.error;
             return reply.ok;
         }

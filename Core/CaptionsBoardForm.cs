@@ -65,6 +65,8 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
     private string lastVisibleStateSignature = string.Empty;
     private string statusNotice = string.Empty;
     private bool operationRunning;
+    private bool translationStartConfirmed;
+    internal Action<WidgetSettings> TranslationStarted;
     private CaptionsHitAction pendingAction = CaptionsHitAction.None;
     private string liveCaptionsCollapseNotice = string.Empty;
     private DateTime liveCaptionsCollapseNoticeUtc = DateTime.MinValue;
@@ -879,6 +881,7 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
 
     private void RequestTranslatorToggle(CaptionsHitAction sourceControl, TranslatorControlReader reader, bool start)
     {
+        this.translationStartConfirmed = false;
         this.operationRunning = true;
         this.pendingAction = sourceControl;
         reader.SetRestartInProgress(true);
@@ -900,11 +903,11 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
                 detail = ex.GetType().Name + ": " + ex.Message;
             }
 
-            CompleteAsyncOperation(reader, success, detail);
+            CompleteAsyncOperation(reader, success, detail, start);
         });
     }
 
-    private void CompleteAsyncOperation(TranslatorControlReader reader, bool success, string detail)
+    private void CompleteAsyncOperation(TranslatorControlReader reader, bool success, string detail, bool? translatorStart = null)
     {
         try
         {
@@ -923,6 +926,11 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
                     reader.RefreshIfDue(DateTime.UtcNow, true);
                     RefreshSnapshot();
                     this.statusNotice = success ? string.Empty : (detail ?? string.Empty);
+                    if (translatorStart.HasValue)
+                    {
+                        if (success) this.snapshot.IsRunning = translatorStart.Value;
+                        CompleteTranslatorPresentation(success, translatorStart.Value);
+                    }
                     ResetAutoHideClock();
                     RenderLayeredWindow();
                 });
@@ -931,6 +939,22 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
         catch (InvalidOperationException)
         {
         }
+    }
+
+    private void CompleteTranslatorPresentation(bool success, bool start, Func<Action<WidgetSettings>, bool> saveSettings = null)
+    {
+        this.translationStartConfirmed = success && start;
+        if (!this.translationStartConfirmed) return;
+        // Explicit Start restores local display preferences. Keep reading/geometry/output mode
+        // intact; no empty placeholder is shown before the first real caption arrives.
+        var persist = saveSettings ?? new Func<Action<WidgetSettings>, bool>(PersistSettings);
+        if (!persist(delegate(WidgetSettings settings)
+        {
+            settings.CaptionOverlayEnabled = true;
+            settings.CaptionOverlayDisplayEnabled = true;
+        })) return;
+        var notify = this.TranslationStarted;
+        if (notify != null) notify(this.CurrentSettings);
     }
 
     protected override void Dispose(bool disposing)
