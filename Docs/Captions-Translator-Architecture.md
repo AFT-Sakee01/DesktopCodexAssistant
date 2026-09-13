@@ -1,6 +1,6 @@
 # Captions translator architecture
 
-适用版本：2.0.0.95
+适用版本：2.0.0.96
 一句话定位：DCA 是独立 DCA-Livetranslator 的轻量字幕显示与控制客户端。
 
 ## Ownership
@@ -19,7 +19,7 @@ Caption bodies/context/articles remain in memory; export is explicit. DCA's exis
 Independent source and executable: `E:/Codexproject/desktopdata/DCA-Livetranslator`. Configuration and metadata logs: `%LOCALAPPDATA%/DCA-Livetranslator`. DCA retains its existing identity and storage root. Both builds are ARM64; formal DCA builds require tracked sources and the existing detached launcher.
 
 ## Captions operation board
-The footer's 字幕操作 menu in `Core/CaptionsBoardForm.Commands.cs` exposes new topic (retain article), temporary hide/restore both strips, full article, all four output routes, independent reading controls, shared idle-hide interval, glossary editor, global shortcut editor, translation settings and diagnosis/recovery. Detailed editors belong to DCA-Livetranslator and open via allowlisted settings_page commands; DCA adds no permanent window or layout slot. Existing board model/context/start-pause and local strip controls remain available.
+The footer's 字幕操作 menu in `Core/CaptionsBoardForm.Commands.cs` exposes new topic (retain article), temporary hide/restore both strips, full article, all four output routes, independent reading controls, shared idle-hide interval, glossary editor, global shortcut editor, translation settings and diagnosis/recovery. Detailed editors belong to DCA-Livetranslator and open via allowlisted settings_page commands; DCA adds no permanent window or layout slot. Existing board model/context/start-pause and local strip controls remain available. The toolbar labels the count as 上限. 字幕操作 → 翻译上下文 selects source-only (default), translation-only or bilingual through context_format; it shows the owner's last request usage, available sentence count, saved ceiling and budget truncation flag, and links to the advanced settings page. Older translator peers without context_format have switching disabled and show usage as unavailable, not zero. Settings are still owned and persisted by the translator; the protocol source copies remain identical. Context modes do not change either article's contents.
 
 The menu uses DCA dark colors. Commands execute on workers under the board's existing single-operation gate. While any menu/submenu is open, dock hover/timeout/outside-click dismissal is suspended; closing consumes the menu click before dismissal resumes. No UI paint performs pipe I/O.
 

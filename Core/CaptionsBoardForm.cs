@@ -27,19 +27,9 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
     private const string BoardTitle = "CAPTIONS";
 
     private const int MaintenanceIntervalMs = 500;
-    // Two ranges, chosen by whether the bridge is actually connected to DCA-Livetranslator
-    // (this.snapshot.NumContextsKnown -- TranslatorControlReader.Project only sets it true once a
-    // real bridge response comes back, see Core/TranslatorControlReader.cs). The two backends have
-    // genuinely different real ceilings, not just different UI preferences:
-    //  - Offline/unreachable (bridge down, or the old third-party LiveCaptionsTranslator.exe path):
-    //    that translator's own Caption.cs hard-caps its context queue at 10 (later patched to 20 in
-    //    this deployment's clone) regardless of the configured value, so anything past the real cap
-    //    is a silent no-op. 22 leaves two clicks of headroom above 20 rather than landing exactly on
-    //    it, so nudging past the cap reads as harmless rather than an off-by-one bug.
-    //  - Connected to DCA-Livetranslator: TranslationEngine.cs actually slices the real history by
-    //    ContextPairs (`entries.Skip(entries.Count - config.ContextPairs)`), no hidden queue cap --
-    //    AppSettings.Normalize()'s own Math.Min(128, ContextPairs) is the only real ceiling, so 128
-    //    here is a verified true limit, not a guess.
+    // Connected values are the translator's saved sentence ceiling (2..128 in this stepper).
+    // Actual request usage can be lower because of available history and the model byte budget;
+    // the operation menu displays the owner's usage metadata. Never infer usage from this ceiling.
     private const int OfflineMinNumContexts = 2;
     private const int OfflineMaxNumContexts = 22;
     private const int OnlineMinNumContexts = 2;

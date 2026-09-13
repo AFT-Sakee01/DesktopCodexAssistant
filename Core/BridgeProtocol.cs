@@ -57,6 +57,11 @@ internal sealed class BridgeSnapshot
     public string[] models { get; set; }
     public bool context_aware { get; set; }
     public int context_pairs { get; set; }
+    public string context_format { get; set; }
+    public bool context_usage_known { get; set; }
+    public int context_available { get; set; }
+    public int context_used { get; set; }
+    public bool context_budget_limited { get; set; }
     public string source_language { get; set; }
     public string target_language { get; set; }
     public string output_mode { get; set; }

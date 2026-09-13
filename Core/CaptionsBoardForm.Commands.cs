@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Threading.Tasks;
@@ -20,6 +20,17 @@ internal sealed partial class CaptionsBoardForm
         menu.Items.Add(RemoteItem("打开完整文章 · 搜索 / 复制 / 导出","article"));
         var output=new ToolStripMenuItem("输出位置");string[] modes={"auto","standalone","dca","both"},labels={"自动 · DCA 优先","仅独立字幕","仅 DCA","两处同时显示"};
         for(int i=0;i<modes.Length;i++)output.DropDownItems.Add(RemoteItem(labels[i],"output_mode",modes[i],current!=null&&current.output_mode==modes[i]));menu.Items.Add(output);
+        var contextMenu=new ToolStripMenuItem("翻译上下文");
+        bool formatSupported=current!=null&&!string.IsNullOrEmpty(current.context_format);
+        string[] formats={"source","translation","bilingual"},formatLabels={"仅原文（默认）","仅译文","原文＋译文"};
+        for(int i=0;i<formats.Length;i++)
+        {
+            var item=RemoteItem(formatLabels[i],"context_format",formats[i],formatSupported&&current.context_format==formats[i]);
+            item.Enabled=formatSupported;contextMenu.DropDownItems.Add(item);
+        }
+        contextMenu.DropDownItems.Add(new ToolStripSeparator());
+        contextMenu.DropDownItems.Add(new ToolStripMenuItem(ContextUsageLabel(current)){Enabled=false,Name="context_usage"});
+        contextMenu.DropDownItems.Add(RemoteItem("上下文详细设置…","settings_page","advanced"));menu.Items.Add(contextMenu);
         var reading=new ToolStripMenuItem("独立字幕阅读样式");
         var recent=new ToolStripMenuItem("最近译文句数");for(int i=0;i<=5;i++)recent.DropDownItems.Add(RemoteItem(i+" 句","recent_sentences",i.ToString(),current!=null&&current.recent_sentences==i));reading.DropDownItems.Add(recent);
         var opacity=new ToolStripMenuItem("背景不透明度");foreach(int n in new[]{25,50,75,92,100})opacity.DropDownItems.Add(RemoteItem(n+"%","opacity_percent",n.ToString(),current!=null&&current.opacity_percent==n));reading.DropDownItems.Add(opacity);
@@ -65,6 +76,14 @@ internal sealed partial class CaptionsBoardForm
         public override Color MenuItemSelected {get{return Color.FromArgb(45,48,54);}}
         public override Color MenuItemSelectedGradientBegin {get{return MenuItemSelected;}}
         public override Color MenuItemSelectedGradientEnd {get{return MenuItemSelected;}}
+    }
+    private static string ContextUsageLabel(BridgeSnapshot s)
+    {
+        if(s==null)return "翻译程序未连接";
+        if(!s.context_aware)return "上下文已关闭";
+        if(string.IsNullOrEmpty(s.context_format))return "上限 "+s.context_pairs+" 句 · 当前翻译器版本尚不提供实际用量";
+        if(!s.context_usage_known)return "上限 "+s.context_pairs+" 句 · 等待下一次翻译统计";
+        return "上次带入 "+s.context_used+" / 可用 "+s.context_available+" 句 · 上限 "+s.context_pairs+(s.context_budget_limited?" · 长度预算截断":"");
     }
     private static string DiagnosticLabel(BridgeSnapshot s)
     {

@@ -417,7 +417,7 @@ internal sealed partial class CaptionsBoardForm
 
             x = toggleBounds.Right + groupGap;
 
-            string roundsLabel = "轮数";
+            string roundsLabel = "上限";
             int roundsLabelWidth = MeasureTextWidth(g, roundsLabel, labelFont) + S(8);
             g.DrawString(roundsLabel, labelFont, labelBrush, new Rectangle(x, bounds.Top, roundsLabelWidth, bounds.Height), near);
             x += roundsLabelWidth + gap;
@@ -1279,10 +1279,11 @@ internal sealed partial class CaptionsBoardForm
             // Every service down, so all four status-strip start actions are registered in the same
             // frame: that is the only state in which the full interactive surface of this board is
             // drawn at once, and therefore the only state that can prove nothing overlaps.
-            using(var menu=form.BuildOperationsMenu(new BridgeSnapshot{output_mode="auto",diagnostic_code="standby"}))
+            using(var menu=form.BuildOperationsMenu(new BridgeSnapshot{output_mode="auto",diagnostic_code="standby",context_format="source",context_aware=true,context_pairs=64,context_usage_known=true,context_available=64,context_used=12,context_budget_limited=true}))
             {
-                foreach(string key in new[]{"new_topic:","toggle_hidden:","article:","output_mode:both","recent_sentences:5","opacity_percent:25","idle_hide_seconds:0","monitor:","settings_page:glossary","settings_page:shortcuts","retry:","reconnect_capture:","settings:"})
+                foreach(string key in new[]{"context_format:source","context_format:translation","context_format:bilingual","context_usage","new_topic:","toggle_hidden:","article:","output_mode:both","recent_sentences:5","opacity_percent:25","idle_hide_seconds:0","monitor:","settings_page:glossary","settings_page:shortcuts","retry:","reconnect_capture:","settings:"})
                     if(menu.Items.Find(key,true).Length==0)throw new InvalidOperationException("Caption operation menu missing "+key);
+                if(!((ToolStripMenuItem)menu.Items.Find("context_format:source",true)[0]).Checked||!menu.Items.Find("context_usage",true)[0].Text.Contains("12 / 可用 64")||!menu.Items.Find("context_usage",true)[0].Text.Contains("长度预算截断"))throw new InvalidOperationException("Context mode/usage menu projection failed");
             }
             form.snapshot = CreateAllServicesDownFixtureSnapshot();
             // A seeded article is part of the densest frame: with nothing to page through, the two
