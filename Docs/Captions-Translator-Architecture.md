@@ -1,6 +1,6 @@
 # Captions translator architecture
 
-适用版本：2.0.0.97
+适用版本：2.0.0.98
 一句话定位：DCA 是独立 DCA-Livetranslator 的轻量字幕显示与控制客户端。
 
 ## Ownership
@@ -34,4 +34,4 @@ On confirmed Start, `CaptionsBoardForm.CompleteTranslatorPresentation` persists 
 
 The board header's right side displays the green text “翻译程序已成功启动” after running-state confirmation. Failed startup does not enable the strip or claim success; pause clears the confirmation. Save failure remains visible as a settings error and does not notify the host with stale preferences. Output is still subject to selected routing and display suspension.
 
-The context submenu exposes the independent program's default-on rolling compression switch via context_compression and shows metadata-only summary state. Enabled compression means recent at most three raw sentences plus memory; the saved count remains the ceiling used when compression is off. Older peers without context_compression_supported cannot receive this command. DCA does no summarization and never receives, reads or stores the summary body.
+The context submenu exposes the independent program's default-on rolling compression switch via context_compression and shows metadata-only summary state. Enabled compression means the configured recent raw sentence count plus memory; the saved count remains the ceiling used when compression is off. Older peers without context_compression_supported cannot receive this command. The submenu opens custom compression parameters through settings_page:advanced and projects compression_recent_sentences (fallback 3 for older peers). Additive settings_json is only used by explicit translator config commands and is absent from routine snapshots; the full settings CLI belongs to the translator. DCA does no summarization and never receives, reads or stores the summary body.

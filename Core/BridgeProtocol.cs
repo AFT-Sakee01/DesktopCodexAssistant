@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.IO.Pipes;
 using System.Security.Principal;
@@ -57,6 +57,8 @@ internal sealed class BridgeSnapshot
     public string[] models { get; set; }
     public bool context_aware { get; set; }
     public int context_pairs { get; set; }
+    public string settings_json { get; set; }
+    public int compression_recent_sentences { get; set; }
     public bool context_compression_supported { get; set; }
     public bool context_compression { get; set; }
     public bool context_summary_ready { get; set; }

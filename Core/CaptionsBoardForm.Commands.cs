@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Threading.Tasks;
@@ -29,9 +29,10 @@ internal sealed partial class CaptionsBoardForm
             item.Enabled=formatSupported;contextMenu.DropDownItems.Add(item);
         }
         var compress=RemoteItem("滚动上下文压缩（默认开启）","context_compression",current!=null&&!current.context_compression?"true":"false",current!=null&&current.context_compression);
+        contextMenu.DropDownItems.Add(RemoteItem("自定义压缩参数…","settings_page","advanced"));
         compress.Enabled=current!=null&&current.context_compression_supported;contextMenu.DropDownItems.Add(compress);
         if(current!=null&&current.context_compression_supported&&current.context_compression)
-            contextMenu.DropDownItems.Add(new ToolStripMenuItem("最近最多 3 句＋摘要 · "+current.context_compression_state){Enabled=false,Name="compression_state"});
+            contextMenu.DropDownItems.Add(new ToolStripMenuItem("最近最多 "+(current.compression_recent_sentences>0?current.compression_recent_sentences:3)+" 句＋摘要 · "+current.context_compression_state){Enabled=false,Name="compression_state"});
         contextMenu.DropDownItems.Add(new ToolStripSeparator());
         contextMenu.DropDownItems.Add(new ToolStripMenuItem(ContextUsageLabel(current)){Enabled=false,Name="context_usage"});
         contextMenu.DropDownItems.Add(RemoteItem("上下文详细设置…","settings_page","advanced"));menu.Items.Add(contextMenu);

@@ -1279,11 +1279,12 @@ internal sealed partial class CaptionsBoardForm
             // Every service down, so all four status-strip start actions are registered in the same
             // frame: that is the only state in which the full interactive surface of this board is
             // drawn at once, and therefore the only state that can prove nothing overlaps.
-            using(var menu=form.BuildOperationsMenu(new BridgeSnapshot{output_mode="auto",diagnostic_code="standby",context_compression_supported=true,context_compression=true,context_compression_state="摘要就绪",context_format="source",context_aware=true,context_pairs=64,context_usage_known=true,context_available=64,context_used=12,context_budget_limited=true}))
+            using(var menu=form.BuildOperationsMenu(new BridgeSnapshot{output_mode="auto",diagnostic_code="standby",compression_recent_sentences=5,context_compression_supported=true,context_compression=true,context_compression_state="摘要就绪",context_format="source",context_aware=true,context_pairs=64,context_usage_known=true,context_available=64,context_used=12,context_budget_limited=true}))
             {
                 foreach(string key in new[]{"context_compression:false","compression_state","context_format:source","context_format:translation","context_format:bilingual","context_usage","new_topic:","toggle_hidden:","article:","output_mode:both","recent_sentences:5","opacity_percent:25","idle_hide_seconds:0","monitor:","settings_page:glossary","settings_page:shortcuts","retry:","reconnect_capture:","settings:"})
                     if(menu.Items.Find(key,true).Length==0)throw new InvalidOperationException("Caption operation menu missing "+key);
                 if(!((ToolStripMenuItem)menu.Items.Find("context_format:source",true)[0]).Checked||!menu.Items.Find("context_usage",true)[0].Text.Contains("12 / 可用 64")||!menu.Items.Find("context_usage",true)[0].Text.Contains("长度预算截断"))throw new InvalidOperationException("Context mode/usage menu projection failed");
+                if(!menu.Items.Find("compression_state",true)[0].Text.Contains("最多 5 句")||menu.Items.Find("settings_page:advanced",true).Length==0)throw new InvalidOperationException("Custom compression settings menu projection failed");
             }
             form.snapshot = CreateAllServicesDownFixtureSnapshot();
             // A seeded article is part of the densest frame: with nothing to page through, the two
