@@ -1,6 +1,6 @@
 # Captions translator architecture
 
-适用版本：2.0.0.96
+适用版本：2.0.0.97
 一句话定位：DCA 是独立 DCA-Livetranslator 的轻量字幕显示与控制客户端。
 
 ## Ownership
@@ -33,3 +33,5 @@ Independent article has search, copy-current-sentence, source/translation/biling
 On confirmed Start, `CaptionsBoardForm.CompleteTranslatorPresentation` persists `CaptionOverlayEnabled=true` and `CaptionOverlayDisplayEnabled=true`, preserving geometry and reading settings. The `TranslationStarted` callback routes through `OperationForm.CaptionTranslationStarted` to `WidgetForm.OnCaptionTranslationStarted`; the host immediately prepares its existing caption surface and requests normal presentation. No extra surface is introduced. With no actual caption text, the strip stays empty/hidden until text arrives.
 
 The board header's right side displays the green text “翻译程序已成功启动” after running-state confirmation. Failed startup does not enable the strip or claim success; pause clears the confirmation. Save failure remains visible as a settings error and does not notify the host with stale preferences. Output is still subject to selected routing and display suspension.
+
+The context submenu exposes the independent program's default-on rolling compression switch via context_compression and shows metadata-only summary state. Enabled compression means recent at most three raw sentences plus memory; the saved count remains the ceiling used when compression is off. Older peers without context_compression_supported cannot receive this command. DCA does no summarization and never receives, reads or stores the summary body.

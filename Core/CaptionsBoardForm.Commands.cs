@@ -28,6 +28,10 @@ internal sealed partial class CaptionsBoardForm
             var item=RemoteItem(formatLabels[i],"context_format",formats[i],formatSupported&&current.context_format==formats[i]);
             item.Enabled=formatSupported;contextMenu.DropDownItems.Add(item);
         }
+        var compress=RemoteItem("滚动上下文压缩（默认开启）","context_compression",current!=null&&!current.context_compression?"true":"false",current!=null&&current.context_compression);
+        compress.Enabled=current!=null&&current.context_compression_supported;contextMenu.DropDownItems.Add(compress);
+        if(current!=null&&current.context_compression_supported&&current.context_compression)
+            contextMenu.DropDownItems.Add(new ToolStripMenuItem("最近最多 3 句＋摘要 · "+current.context_compression_state){Enabled=false,Name="compression_state"});
         contextMenu.DropDownItems.Add(new ToolStripSeparator());
         contextMenu.DropDownItems.Add(new ToolStripMenuItem(ContextUsageLabel(current)){Enabled=false,Name="context_usage"});
         contextMenu.DropDownItems.Add(RemoteItem("上下文详细设置…","settings_page","advanced"));menu.Items.Add(contextMenu);
@@ -83,7 +87,7 @@ internal sealed partial class CaptionsBoardForm
         if(!s.context_aware)return "上下文已关闭";
         if(string.IsNullOrEmpty(s.context_format))return "上限 "+s.context_pairs+" 句 · 当前翻译器版本尚不提供实际用量";
         if(!s.context_usage_known)return "上限 "+s.context_pairs+" 句 · 等待下一次翻译统计";
-        return "上次带入 "+s.context_used+" / 可用 "+s.context_available+" 句 · 上限 "+s.context_pairs+(s.context_budget_limited?" · 长度预算截断":"");
+        return "上次带入 "+s.context_used+(s.context_summary_used?"＋摘要":"")+" / 可用 "+s.context_available+" 句 · 上限 "+s.context_pairs+(s.context_budget_limited?" · 长度预算截断":"");
     }
     private static string DiagnosticLabel(BridgeSnapshot s)
     {
