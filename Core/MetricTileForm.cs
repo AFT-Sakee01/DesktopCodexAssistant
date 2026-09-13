@@ -900,7 +900,8 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
         }
 
         float outerStroke = Math.Max(1.5f, ringSize * 0.115f);
-        float innerStroke = Math.Max(1.2f, ringSize * 0.090f);
+        bool strongInnerRing = MetricTileModel.IsAntigravityTile(data.Id);
+        float innerStroke = Math.Max(1.2f, ringSize * (strongInnerRing ? 0.115f : 0.090f));
         float innerInset = outerStroke + Math.Max(1.0f, ringSize * 0.045f);
 
         DrawRing(
@@ -924,7 +925,7 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
                 innerStroke,
                 data.InnerPercent,
                 ResolveBurnInRingColor(innerAccent, this.burnInVisualLevel, this.burnInPresentationRestored),
-                190);
+                strongInnerRing ? 255 : 190);
         }
 
         if (ShouldDrawCenterText(this.burnInVisualLevel))
@@ -1186,6 +1187,8 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
         float basis = ringBox.Height * (suffix.Length > 0
             ? (text.Length >= 3 ? 0.31f : 0.36f)
             : (text.Length >= 3 ? 0.31f : 0.42f));
+        if (MetricTileModel.IsAntigravityTile(data.Id))
+            basis = ringBox.Height * (text.Length >= 3 ? 0.27f : 0.34f);
         using (Font font = new Font("Segoe UI", Math.Max(7.0f, basis), FontStyle.Bold, GraphicsUnit.Pixel))
         using (SolidBrush brush = new SolidBrush(color))
         using (StringFormat format = CenterFormat())
