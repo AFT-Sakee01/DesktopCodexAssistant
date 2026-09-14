@@ -1,6 +1,6 @@
 # ERRORS 故障看板
 
-适用版本：2.0.1.04
+适用版本：2.0.1.06
 本文负责 ERRORS 的三分区数据、采集边界、隐私、设置和窗口入口；刷新策略唯一 owner 为 `Docs/Component-Refresh-Rules.md`。
 
 ## 所有权与窗口
@@ -15,11 +15,13 @@
 
 ## 三分区
 
-- 自检：`ErrorsSelfCheckCollector` 从 Radar 的发布投影读取缓存/源时间、Claude 凭据状态与实际失败计数；字幕桥在已有请求路径记录断开时刻与重连计数；设备校准匹配复用 Operation 启动时既有 WMI 结果。GUARD 读取已有调用结果。日志写失败、设置保存失败及未处理异常入口只更新内存健康标记，不产生递归日志。读取到本程序的 Application 崩溃事件也回填 fatal 标记。无凭据和离线显示分区采集不完整，已有故障行仍可见。
+- 自检：`ErrorsSelfCheckCollector` 从 Radar 的发布投影读取缓存/源时间、Claude 凭据状态与实际失败计数；字幕桥只在上次已确认 running 的会话失败时累计断连，待命/未启动轮询不报警，成功恢复或确认停止清零；设备校准匹配复用 Operation 启动时既有 WMI 结果。GUARD 读取已有调用结果。日志写失败、设置保存失败及未处理异常入口只更新内存健康标记，不产生递归日志。读取到本程序的 Application 崩溃事件也回填 fatal 标记。无凭据和离线显示分区采集不完整，已有故障行仍可见。
 - 程序：`ErrorsProcessWatchCollector` 按白名单与 working-set Top-8 选取最多 64 个进程。内存以按应用名哈希的过去一天样本中位数为基线，超过 max(倍数×中位数, 1 GiB) 连续三点报警；PID/启动时刻变化重置 streak 与 IO 差分。IO 为 `GetProcessIoCounters` 读写传输字节，包含进程级 I/O，不声称是物理磁盘独占流量。Application Error 1000、WER 1001、.NET Runtime 1026 由事件日志确认崩溃；同 provider/id/应用/异常码聚合计数。
 - 系统：`ErrorsSystemEventCollector` 仅读 System/Application；支持 Kernel-Power、BugCheck、SCM、disk/Ntfs/storahci、WHEA、Display、Kernel-Processor-Power 和 DCOM 的规格事件。查询显式匹配 provider/id，保留规定的 Info 事件。事件参数只用于内存解析及哈希；展示固定摘要、应用/服务文件名、提供者和受限错误码，不调用 FormatDescription，不读取 Security。
 
 权限错误、频道缺失、采样失败、设置禁用或记录上限均与“未检测到异常”区分。程序资源读取失败不阻止系统频道；频道失败不抹掉其他分区。
+
+Models IQ 与 Reset/速蹬网站检测分别记录每轮读取结果。IQ 标记连接/HTTP 失败或 schema/模型字段解析失败；Reset 检查当轮（包括允许的 HTML 回退）是否取得重置与速蹬字段。元数据仅在当前 owner generation、当前模型的结果被接受时发布，且在合并历史缓存之前判定，因此一端成功、首次无缓存或旧缓存有效都不会掩盖另一端失败。禁用的数据源不产生故障；成功后清除对应故障。错误条目位于“本程序状态”，不把网站问题伪装成进程崩溃，不增加探测请求或写入网站正文。
 
 ## 快照与状态文件
 

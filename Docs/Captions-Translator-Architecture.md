@@ -1,6 +1,6 @@
 # Captions translator architecture
 
-适用版本：2.0.0.98
+适用版本：2.0.1.06
 一句话定位：DCA 是独立 DCA-Livetranslator 的轻量字幕显示与控制客户端。
 
 ## Ownership
@@ -10,6 +10,8 @@ Windows Live Captions supplies speech recognition. DCA-Livetranslator captures i
 `Core/BridgeProtocol.cs` is a source copy of the independent project's canonical contract, verified by SHA-256 before release. The wire uses schema_version 1, a current-user named pipe, a four-byte length and bounded UTF-8 JSON. The server restricts its ACL to the current SID and denies Network SID access. No shared DLL or DCA runtime reference is required.
 `CaptionBridgeClient` sends short-lived bounded requests on worker threads. `TranslatorCaptionReader` consumes session IDs and article revision cursors. article_supported peers deliver source records and pending/translated/skipped/canceled/failed states; CaptionTranscript.Upsert updates by (session, record_id), preserving sentence order. Older peers retain completed-pair append compatibility. Both cursors survive reconnect and local Clear; late revisions of cleared records are suppressed. Snapshots are cloned before presentation. Independent-only mode withholds captions from DCA; status remains available.
 `TranslatorControlReader` maps cached remote status to the board's existing shape and sends start/pause, model/context/source commands and open-settings. DCA never changes independent settings files. `LiveCaptionsWindowTidy` forwards only a user's explicit collapse command.
+
+ERRORS 断连健康监测只跟踪已确认运行的字幕会话；未启动/待命时的 status 或 poll 失败不会累计重连告警。确认停止或成功恢复后清除故障，活跃会话传输失败仍保留断连起点。实现与诊断字段见 `ErrorsBoard-Architecture.md`。
 
 ## Output and lifetime
 Modes are auto, standalone, dca and both. Auto uses DCA while its live UI provides display readiness, and falls back to the standalone strip after a missed lease. Exact refresh/lease rules belong to `Component-Refresh-Rules.md` §8.6. The independent program starts in standby; closing its main window leaves the tray. DCA exit does not stop it. GUARD recovery also restores standby. Shared GenieX is never terminated by either program's normal exit.

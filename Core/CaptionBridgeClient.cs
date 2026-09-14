@@ -28,20 +28,10 @@ internal static class CaptionBridgeClient
         try { reply = BridgeProtocol.Send(request); }
         catch
         {
-            Interlocked.CompareExchange(ref ErrorsRuntimeHealth.BridgeDisconnectedUtcTicks, DateTime.UtcNow.Ticks, 0);
-            Interlocked.Increment(ref ErrorsRuntimeHealth.BridgeFailures);
+            ErrorsRuntimeHealth.Bridge.Observe(false, false, DateTime.UtcNow);
             throw;
         }
-        if (reply.ok)
-        {
-            Interlocked.Exchange(ref ErrorsRuntimeHealth.BridgeDisconnectedUtcTicks, 0);
-            Interlocked.Exchange(ref ErrorsRuntimeHealth.BridgeFailures, 0);
-        }
-        else
-        {
-            Interlocked.CompareExchange(ref ErrorsRuntimeHealth.BridgeDisconnectedUtcTicks, DateTime.UtcNow.Ticks, 0);
-            Interlocked.Increment(ref ErrorsRuntimeHealth.BridgeFailures);
-        }
+        ErrorsRuntimeHealth.Bridge.Observe(reply.ok, reply.running, DateTime.UtcNow);
         if (reply.ok && reply.session != null) lock (Gate) { latest = reply; updatedUtc = DateTime.UtcNow; }
         return reply;
     }

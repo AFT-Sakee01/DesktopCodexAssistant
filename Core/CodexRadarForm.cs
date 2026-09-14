@@ -4278,6 +4278,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             bool known = false;
             ServiceHealthState health = ServiceHealthState.Unknown;
             CodexRadarModelCatalogUpdate catalogUpdate = null;
+            var readHealth = new ErrorsRadarReadHealth { IqEnabled = publicJsonEnabled, ResetEnabled = publicJsonEnabled || htmlFallbackEnabled, AttemptUtc = nowUtc, IqFailure = "HTTP", ResetFailure = "HTTP" };
             try
             {
                 known = TryReadCodexRadarStatus(
@@ -4288,7 +4289,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                     out snapshot,
                     out health,
                     out catalogUpdate,
-                    lease.CancellationToken);
+                    lease.CancellationToken, readHealth);
             }
             catch (Exception ex)
             {
@@ -4334,6 +4335,8 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
 
                     if (modelStillSelected)
                     {
+                        // Publish this attempt before preserved caches can mask a partial source failure.
+                        ErrorsRuntimeHealth.PublishRadar(readHealth);
                         requestedState.NextRadarStatusRefreshUtc = GetNextCodexRadarScheduledRefreshUtc(
                             DateTime.UtcNow,
                             snapshot,
@@ -4698,8 +4701,10 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         out CodexRadarSnapshot snapshot,
         out ServiceHealthState health,
         out CodexRadarModelCatalogUpdate catalogUpdate,
-        CancellationToken cancellationToken = default(CancellationToken))
+        CancellationToken cancellationToken = default(CancellationToken),
+        ErrorsRadarReadHealth readHealth = null)
     {
+        if (readHealth == null) readHealth = new ErrorsRadarReadHealth();
         snapshot = null;
         health = ServiceHealthState.Unreachable;
         catalogUpdate = null;
@@ -4716,6 +4721,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                 out primaryHealth,
                 cancellationToken))
             {
+                readHealth.ResetFailure = "SCHEMA";
                 parsed = TryParseCodexRadarStatus(
                     content,
                     modelKey,
@@ -4737,7 +4743,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                     out intelligenceSnapshot,
                     out intelligenceHealth,
                     out intelligenceCatalogUpdate,
-                    cancellationToken))
+                    cancellationToken, out readHealth.IqFailure))
             {
                 if (snapshot == null)
                 {
@@ -4795,6 +4801,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             return false;
         }
 
+        readHealth.ResetFailure = snapshot != null && snapshot.ResetRadarKnown && snapshot.SpeedWindowKnown ? null : "MISSING";
         ExpireCodexRadarResetJudgementIfStale(snapshot, DateTime.Now);
         health = GetCodexRadarSnapshotHealth(snapshot);
         return true;

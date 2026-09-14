@@ -252,6 +252,7 @@ internal sealed class ErrorsBoardCollector : IDisposable
             int epoch = owner.generation; owner.SetVisible(false);
             if (!owner.Cancelled(epoch)) throw new InvalidOperationException("Errors hide must invalidate in-flight publication");
         }
+        ErrorsSelfCheckCollector.RunSelfTest();
         Console.WriteLine("Errors collectors: PASS");
     }
 

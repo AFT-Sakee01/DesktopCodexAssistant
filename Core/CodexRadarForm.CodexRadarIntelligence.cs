@@ -21,8 +21,10 @@ internal sealed partial class CodexRadarForm
         out CodexRadarSnapshot snapshot,
         out ServiceHealthState health,
         out CodexRadarModelCatalogUpdate catalogUpdate,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        out string failureCode)
     {
+        failureCode = "HTTP";
         snapshot = null;
         catalogUpdate = null;
         string metricsContent;
@@ -56,9 +58,11 @@ internal sealed partial class CodexRadarForm
                 out catalogUpdate))
         {
             health = ServiceHealthState.Unavailable;
+            failureCode = "SCHEMA";
             return false;
         }
 
+        failureCode = null;
         health = GetCodexRadarSnapshotHealth(snapshot);
         return true;
     }
