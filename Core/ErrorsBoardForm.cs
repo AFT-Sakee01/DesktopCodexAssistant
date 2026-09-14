@@ -32,6 +32,38 @@ internal sealed partial class ErrorsBoardForm : LayeredWidgetFormBase
     private string visibleSignature = string.Empty;
     private Rectangle refreshHitBounds = Rectangle.Empty;
     private Rectangle closeHitBounds = Rectangle.Empty;
+    private Rectangle copyHitBounds = Rectangle.Empty;
+    private readonly int[] sectionPages = new int[3];
+    private readonly Rectangle[] previousPageBounds = new Rectangle[3];
+    private readonly Rectangle[] nextPageBounds = new Rectangle[3];
+    private string copyNotice = string.Empty;
+
+    internal static int ClampPage(int page, int count, int pageSize)
+    {
+        return Math.Max(0, Math.Min(page, Math.Max(0, count - 1) / Math.Max(1, pageSize)));
+    }
+
+    internal static string BuildExceptionCopyText(ErrorsBoardSnapshot value)
+    {
+        // Export only the already sanitized projection, including every page. Never read raw events
+        // or credentials here, and never persist or log clipboard contents.
+        StringBuilder text = new StringBuilder("ERRORS · 最近 " + value.WindowHours + " 小时\r\n");
+        foreach (ErrorsBoardSectionState section in value.Sections)
+        {
+            text.AppendLine().AppendLine("【" + section.Title + "】");
+            if (!section.CollectorAvailable) text.AppendLine("采集不完整：" + section.UnavailableReason);
+            if (section.Entries.Count == 0) text.AppendLine(section.CollectorAvailable ? "未检测到异常" : "无可用记录");
+            foreach (ErrorsBoardEntry entry in section.Entries)
+            {
+                text.Append(entry.TimeKnown ? entry.TimeLocal.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : "时间未知")
+                    .Append(" | ").Append(entry.Severity).Append(" | ").Append(entry.Source)
+                    .Append(" | ").Append(entry.Message);
+                if (!string.IsNullOrEmpty(entry.Code)) text.Append(" | 错误码 ").Append(entry.Code);
+                text.Append(" | 次数 ").Append(Math.Max(1, entry.Repeats)).AppendLine();
+            }
+        }
+        return text.ToString();
+    }
 
     internal Action CollapseOtherLeftDockOverlays;
     internal Action RequestScan;
@@ -406,6 +438,7 @@ internal sealed partial class ErrorsBoardForm : LayeredWidgetFormBase
 
         string nextSignature = BuildSnapshotSignature(next);
         bool changed = !string.Equals(nextSignature, this.visibleSignature, StringComparison.Ordinal);
+        if (changed) this.copyNotice = string.Empty;
         this.snapshot = next.Clone();
         this.visibleSignature = nextSignature;
         return changed;
@@ -583,6 +616,28 @@ internal sealed partial class ErrorsBoardForm : LayeredWidgetFormBase
             // A request only increments an owner token. The next owner tick schedules background I/O.
             if (RequestScan != null) RequestScan();
             RefreshSnapshot(true);
+            RenderLayeredWindow();
+            return;
+        }
+
+        if (this.copyHitBounds.Contains(e.Location))
+        {
+            try
+            {
+                // No retry loop on the UI thread: clipboard contention is recoverable on next click.
+                Clipboard.SetDataObject(BuildExceptionCopyText(this.snapshot), true, 0, 0);
+                this.copyNotice = "已复制";
+            }
+            catch (System.Runtime.InteropServices.ExternalException) { this.copyNotice = "复制失败"; }
+            RenderLayeredWindow();
+            return;
+        }
+        for (int i = 0; i < this.sectionPages.Length; i++)
+        {
+            if (this.previousPageBounds[i].Contains(e.Location)) this.sectionPages[i]--;
+            else if (this.nextPageBounds[i].Contains(e.Location)) this.sectionPages[i]++;
+            else continue;
+            this.copyNotice = string.Empty;
             RenderLayeredWindow();
             return;
         }

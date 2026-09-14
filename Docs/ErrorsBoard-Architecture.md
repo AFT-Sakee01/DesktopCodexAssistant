@@ -1,6 +1,6 @@
 # ERRORS 故障看板
 
-适用版本：2.0.1.02
+适用版本：2.0.1.04
 本文负责 ERRORS 的三分区数据、采集边界、隐私、设置和窗口入口；刷新策略唯一 owner 为 `Docs/Component-Refresh-Rules.md`。
 
 ## 所有权与窗口
@@ -8,6 +8,10 @@
 `WidgetForm.errorsCollector` 协调自检、进程监视、Application/System 事件读取。`OperationForm.ErrorsBoard.cs` 挂载快照、可见许可和手动请求；`ErrorsBoardForm` 只 clone 已发布状态。构造/绘制不得触发 I/O。第八角色 `EdgeDockTabRole.Errors` 使用 Danger 红色、独立透明度/缩放与防烧屏 salt 127/131，复用 IQ 的悬停、外部点击、自动收起、显示恢复和全屏门控。
 
 `LeftDockLayout` 同时检查 `ErrorsBoardLeftDockEnabled` 和 `LeftDockHiddenIds`；默认顺序末尾为 Errors。全局布局是 13 tiles + 8 tabs + Operation，共 22 项，board 本身不入布局。ERRORS 详情行只读，不增加通知、闪烁、确认按钮或事件查看器启动操作。
+
+各分区在记录超出可见行数时，于标题右侧显示独立上一页/下一页和页码。页大小由实测字体与卡片高度决定；刷新或缩放后将页码夹紧到有效范围，页码仅驻留内存。边界翻页点击不收起窗口。
+
+底部“复制异常”一次复制当前缓存快照的全部分区与所有页，保留完整摘要、时间、级别、来源、错误码和重复次数，以及采集不完整说明。成功显示“已复制”，剪贴板占用时显示“复制失败”供再次点击；快照更新或翻页后恢复按钮标题。只在用户点击时写剪贴板，不读原始事件、不重新采集、不落盘、不记录复制内容，不新增定时器。
 
 ## 三分区
 
@@ -43,4 +47,4 @@
 
 ## 验证入口
 
-`--test-operation-panel` 包含离线采集/布局/去重/不可用/取消/内存阈值测试。`--test-settings-bindings` 覆盖13键 roundtrip 与110→111迁移。`--test-errorsboard-live` 仅读本机事件/进程、验证后台发布和临时元数据 roundtrip 后清理临时文件，不改生产状态。`--render-errorsboard --out <dir>` 输出正常、空态、不可用态与窄版固定样本。
+`--test-operation-panel` 包含离线采集/布局/去重/不可用/取消/内存阈值测试。`--test-settings-bindings` 覆盖13键 roundtrip 与110→111迁移。`--test-errorsboard-live` 仅读本机事件/进程、验证后台发布和临时元数据 roundtrip 后清理临时文件，不改生产状态。`--render-errorsboard --out <dir>` 输出正常、第二页、空态、不可用态与窄版固定样本，并检查按钮命中框。

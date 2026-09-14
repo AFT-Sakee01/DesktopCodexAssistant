@@ -401,7 +401,12 @@ internal sealed partial class ErrorsBoardForm
             bounds.Top + S(2),
             Math.Max(1, bounds.Width - padX - S(9)),
             sectionHeaderHeight);
-        DrawSectionHeader(g, header, section, sectionFont, smallFont, monoSmall);
+        int maxRows = Math.Max(0, (bounds.Bottom - S(4) - header.Bottom - S(4)) / Math.Max(1, rowHeight));
+        int sectionIndex = (int)section.Kind;
+        this.previousPageBounds[sectionIndex] = Rectangle.Empty;
+        this.nextPageBounds[sectionIndex] = Rectangle.Empty;
+        this.sectionPages[sectionIndex] = ClampPage(this.sectionPages[sectionIndex], section.Entries.Count, maxRows);
+        DrawSectionHeader(g, header, section, sectionFont, smallFont, monoSmall, maxRows);
 
         using (Pen hairline = new Pen(DesignTokens.WithAlpha(DesignTokens.Colors.Border, 76), Math.Max(1.0f, this.LayerScale)))
         {
@@ -410,7 +415,6 @@ internal sealed partial class ErrorsBoardForm
 
         int rowsTop = header.Bottom + S(4);
         int rowsBottom = bounds.Bottom - S(4);
-        int maxRows = Math.Max(0, (rowsBottom - rowsTop) / Math.Max(1, rowHeight));
         if (maxRows <= 0)
         {
             return;
@@ -449,32 +453,18 @@ internal sealed partial class ErrorsBoardForm
             return;
         }
 
-        bool overflow = section.Entries.Count > maxRows;
-        int shown = overflow ? Math.Max(0, maxRows - 1) : section.Entries.Count;
+        // Reserve pagination in the header, so even a card with only one row can expose every entry.
+        int first = this.sectionPages[sectionIndex] * maxRows;
+        int shown = Math.Min(maxRows, section.Entries.Count - first);
         for (int i = 0; i < shown; i++)
         {
             Rectangle row = new Rectangle(header.Left, rowsTop + i * rowHeight, header.Width, rowHeight);
-            DrawEntryRow(g, row, section.Entries[i], i, bodyFont, bodyBold, monoFont, monoSmall, nowLocal);
-        }
-
-        if (overflow)
-        {
-            Rectangle more = new Rectangle(header.Left, rowsTop + shown * rowHeight, header.Width, rowHeight);
-            using (SolidBrush muted = new SolidBrush(DesignTokens.Colors.GlyphMuted))
-            using (StringFormat near = CreateFormat(StringAlignment.Near, StringTrimming.EllipsisCharacter))
-            {
-                g.DrawString(
-                    "还有 " + (section.Entries.Count - shown).ToString(CultureInfo.InvariantCulture) + " 条",
-                    bodyFont,
-                    muted,
-                    new RectangleF(more.Left + S(14), more.Top, Math.Max(1, more.Width - S(14)), more.Height),
-                    near);
-            }
+            DrawEntryRow(g, row, section.Entries[first + i], i, bodyFont, bodyBold, monoFont, monoSmall, nowLocal);
         }
     }
 
     // How many lines the section will actually paint: the single state line for a clean or blocked
-    // collector, otherwise the fault rows plus the overflow line when the list is longer than fits.
+    // collector, otherwise the visible page of fault rows.
     internal static int ResolveDrawnLineCount(ErrorsBoardSectionState section, int maxRows)
     {
         if (section == null || maxRows <= 0)
@@ -496,7 +486,8 @@ internal sealed partial class ErrorsBoardForm
         ErrorsBoardSectionState section,
         Font sectionFont,
         Font smallFont,
-        Font monoSmall)
+        Font monoSmall,
+        int pageSize)
     {
         using (SolidBrush text = new SolidBrush(DesignTokens.Colors.TextStrong))
         using (SolidBrush muted = new SolidBrush(DesignTokens.Colors.GlyphMuted))
@@ -518,6 +509,27 @@ internal sealed partial class ErrorsBoardForm
             if (warning > 0)
             {
                 pillRight = DrawInlineCount(g, pillRight, bounds, DesignTokens.Colors.Warning, warning, monoSmall);
+            }
+
+            int index = (int)section.Kind;
+            if (pageSize > 0 && section.Entries.Count > pageSize)
+            {
+                int pageCount = (section.Entries.Count - 1) / pageSize + 1;
+                string label = (this.sectionPages[index] + 1) + "/" + pageCount;
+                int arrowWidth = (int)Math.Ceiling(g.MeasureString("›", smallFont).Width) + S(16);
+                int labelWidth = (int)Math.Ceiling(g.MeasureString(label, smallFont).Width) + S(8);
+                Rectangle next = new Rectangle(bounds.Right - arrowWidth, bounds.Top, arrowWidth, bounds.Height);
+                Rectangle page = new Rectangle(next.Left - labelWidth, bounds.Top, labelWidth, bounds.Height);
+                Rectangle previous = new Rectangle(page.Left - arrowWidth, bounds.Top, arrowWidth, bounds.Height);
+                bool canPrevious = this.sectionPages[index] > 0;
+                bool canNext = this.sectionPages[index] + 1 < pageCount;
+                this.previousPageBounds[index] = previous;
+                this.nextPageBounds[index] = next;
+                DrawFooterAction(g, previous, "‹", canPrevious ? BoardAccent : DesignTokens.Colors.GlyphMuted, smallFont);
+                DrawFooterAction(g, next, "›", canNext ? BoardAccent : DesignTokens.Colors.GlyphMuted, smallFont);
+                using (StringFormat center = CreateFormat(StringAlignment.Center, StringTrimming.None))
+                    g.DrawString(label, smallFont, muted, page, center);
+                bounds.Width = Math.Max(0, previous.Left - S(4) - bounds.Left);
             }
 
             string source = section.SourceLabel ?? string.Empty;
@@ -734,7 +746,12 @@ internal sealed partial class ErrorsBoardForm
         DrawFooterAction(g, refreshBounds, "重新扫描", DesignTokens.Colors.Success, smallFont);
         DrawFooterAction(g, closeBounds, "关闭", DesignTokens.Colors.Danger, smallFont);
 
-        int detailLeft = Math.Min(bounds.Right, closeBounds.Right + S(6));
+        int copyLeft = closeBounds.Right + S(4);
+        string copyLabel = string.IsNullOrEmpty(this.copyNotice) ? "复制异常" : this.copyNotice;
+        int copyWidth = (int)Math.Ceiling(g.MeasureString("复制异常", smallFont).Width) + S(14);
+        this.copyHitBounds = new Rectangle(copyLeft, bounds.Top, Math.Min(copyWidth, Math.Max(0, bounds.Right - copyLeft)), bounds.Height);
+        DrawFooterAction(g, this.copyHitBounds, copyLabel, DesignTokens.Colors.Success, smallFont);
+        int detailLeft = Math.Min(bounds.Right, this.copyHitBounds.Right + S(6));
         Rectangle details = new Rectangle(detailLeft, bounds.Top, Math.Max(0, bounds.Right - detailLeft), bounds.Height);
         if (details.Width <= S(40))
         {
@@ -795,6 +812,15 @@ internal sealed partial class ErrorsBoardForm
 
     internal static void RunSelfTest()
     {
+        if (ClampPage(8, 5, 2) != 2 || ClampPage(-1, 5, 2) != 0 || ClampPage(2, 0, 1) != 0 ||
+            ClampPage(1, 4, 4) != 0 || ClampPage(4, 5, 1) != 4)
+            throw new InvalidOperationException("Errors pagination boundaries failed.");
+        ErrorsBoardSnapshot copyFixture = CreateLoadedFixture();
+        string copied = BuildExceptionCopyText(copyFixture);
+        foreach (ErrorsBoardSectionState section in copyFixture.Sections)
+            foreach (ErrorsBoardEntry entry in section.Entries)
+                if (!copied.Contains(entry.Message) || (!string.IsNullOrEmpty(entry.Code) && !copied.Contains(entry.Code)))
+                    throw new InvalidOperationException("Errors copy omitted an off-page entry.");
         int[] slots = AllocateRowSlots(9, new int[] { 4, 2, 6 });
         if (slots.Length != 3 || slots[0] + slots[1] + slots[2] != 9 ||
             slots[0] < 1 || slots[1] < 1 || slots[2] < 1 ||

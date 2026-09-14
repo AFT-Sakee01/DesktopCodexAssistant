@@ -13,6 +13,7 @@ internal sealed partial class ErrorsBoardForm
     {
         Directory.CreateDirectory(outputDir);
         RenderState(outputDir, "errors-board.png", 648, 400, CreateLoadedFixture());
+        RenderState(outputDir, "errors-board-page2.png", 648, 400, CreateLoadedFixture(), 1);
         RenderState(outputDir, "errors-board-clear.png", 648, 400, CreateClearFixture());
         var unavailable = CreateClearFixture();
         unavailable.Sections[0].CollectorAvailable = false;
@@ -23,7 +24,7 @@ internal sealed partial class ErrorsBoardForm
         RenderState(outputDir, "errors-board-compact.png", 360, 400, CreateLoadedFixture());
     }
 
-    private static void RenderState(string outputDir, string fileName, int logicalWidth, int logicalHeight, ErrorsBoardSnapshot fixture)
+    private static void RenderState(string outputDir, string fileName, int logicalWidth, int logicalHeight, ErrorsBoardSnapshot fixture, int initialPage = 0)
     {
         WidgetSettings settings = WidgetSettings.CreateDefaults();
         settings.SpecBoardWidth = logicalWidth;
@@ -34,11 +35,20 @@ internal sealed partial class ErrorsBoardForm
             form.SetLayerScale(2.0f);
             form.Size = new Size(settings.SpecBoardWidth * 2, settings.SpecBoardHeight * 2);
             form.snapshot = fixture.Clone();
+            for (int i = 0; i < form.sectionPages.Length; i++) form.sectionPages[i] = initialPage;
             using (Bitmap bitmap = new Bitmap(form.Width, form.Height, PixelFormat.Format32bppPArgb))
             using (Graphics g = Graphics.FromImage(bitmap))
             {
                 g.Clear(DesignTokens.Colors.AppBackground);
                 form.DrawBoard(g);
+                Rectangle copyBounds = form.copyHitBounds;
+                if (copyBounds.IsEmpty || copyBounds.IntersectsWith(form.closeHitBounds) ||
+                    copyBounds.Right > form.Width)
+                    throw new InvalidOperationException("Errors footer copy hit bounds overlap or escape the board.");
+                if (fixture.GetSection(ErrorsBoardSectionKind.System).Entries.Count > 4 &&
+                    (form.previousPageBounds[2].IsEmpty || form.nextPageBounds[2].IsEmpty ||
+                     form.sectionPages[2] != initialPage))
+                    throw new InvalidOperationException("Errors page navigation bounds or initial page are incorrect.");
                 string path = Path.Combine(outputDir, fileName);
                 bitmap.Save(path, ImageFormat.Png);
                 Console.WriteLine("Errors board -> " + path + " (" + form.Width + "x" + form.Height + ")");

@@ -1,6 +1,6 @@
 # Desktop Codex Assistant（UX3407N / UX3607O 专调版）
 
-适用版本：2.0.0.99
+适用版本：2.0.1.04
 
 A Windows-on-Arm desktop workspace for AI-assisted development: thirteen right-edge metric/quota tiles, eight left-edge dock tabs and boards, an operation panel, and an on-demand settings window. Sampling and Radar coordination run in hidden owners. Tuned for ASUS UX3407N / UX3607O; ARM64 is the formal build target.
 
@@ -17,7 +17,7 @@ A Windows-on-Arm desktop workspace for AI-assisted development: thirteen right-e
 | Network 看板 | 接口、DNS、公网连通性、GFW、云服务、PathPing、固定 Ping，以及共享 Clean IP 出口画像；只以 Dock 形态展示 |
 | Operation | 扇形速控盘、常用开关、电池保养、CTF 重启与 SeelenUI 联动 |
 | Settings | Win11 风格设置窗口，按需显示；全局布局编辑只编辑上述 13 个方块、8 个 tab 与 Operation，共 22 项 |
-| ERRORS 故障看板 | 本程序状态、程序异常和 Windows 系统事件的缓存快照；采集与隐私边界见 [ErrorsBoard-Architecture.md](Docs/ErrorsBoard-Architecture.md) |
+| ERRORS 故障看板 | 本程序状态、程序异常和 Windows 系统事件的缓存快照，支持分区翻页和一键复制全部异常；采集与隐私边界见 [ErrorsBoard-Architecture.md](Docs/ErrorsBoard-Architecture.md) |
 | 隐藏协调与采样 | `WidgetForm` 是隐藏宿主；`CodexRadarForm` 维护 Codex 公共 Radar 与 Codex/Claude 官方额度/服务状态，`PowerThermalForm` 维护功耗/温度；可见表面只读缓存快照 |
 
 右侧方块的自动排列仍以“主显示器/主工作区”设置为基线；这些设置继续服务当前 tile 拓扑。
