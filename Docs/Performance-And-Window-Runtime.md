@@ -1,6 +1,6 @@
 # 性能采样、可见表面与运行时架构
 
-适用版本：2.0.1.02
+适用版本：2.0.1.03
 
 本文说明性能采样、隐藏宿主、headless 数据所有者、左右边缘可见表面、分层渲染、可见性、显示恢复与布局编辑的现行边界。
 
@@ -413,7 +413,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-Arm64.ps1 -OutputPat
 
 ## Antigravity 额度呈现
 
-`MetricTileModel` 追加两个稳定 ID：`AntigravityGeminiQuota`（青色 AG GEM）和 `AntigravityClaudeGptQuota`（紫色 AG C/G）。两者复用 `MetricTileForm` 的分层位图、点击穿透、烧屏保护、列排列及共享 hover expand；每个窗口的五小时余量为亮金色内圈（与外圈等粗、不再降低圆环透明度），每周余量为青色/紫色外圈，中心数值为周余量；中心字号为内圈留出空间。未知窗口独立抑制圆环，0 为已耗尽。`MetricTileExpandForm.Antigravity.cs` 以两个并列窗口显示百分比、剩余条、当地重置时间和倒计时；文本尺寸来自实际字体，字体缓存随挂起和销毁释放。
+`MetricTileModel` 追加两个稳定 ID：`AntigravityGeminiQuota`（青色 AG GEM）和 `AntigravityClaudeGptQuota`（紫色 AG C/G）。两者复用 `MetricTileForm` 的分层位图、点击穿透、烧屏保护、列排列及共享 hover expand；每个窗口的五小时余量为同色系浅青/浅紫内圈（比外圈细，保持完整圆环透明度和清晰间距），每周余量为青色/紫色外圈，中心数值为周余量；中心字号为内圈留出空间。未知窗口独立抑制圆环，0 为已耗尽。`MetricTileExpandForm.Antigravity.cs` 以两个并列窗口显示百分比、剩余条、当地重置时间和倒计时；文本尺寸来自实际字体，字体缓存随挂起和销毁释放。
 
 设置 schema 110 通过扩展现有位置数组与顺序 ID 保留前 11 项，新增两项默认自动位置。数据契约见 `Docs/CodexRadar-Architecture.md`，刷新策略见 `Docs/Component-Refresh-Rules.md`。
 

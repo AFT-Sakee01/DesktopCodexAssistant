@@ -527,9 +527,10 @@ internal static class MetricTileModel
                 {
                     AntigravityQuotaSnapshot a = feed.AntigravityQuota ?? new AntigravityQuotaSnapshot();
                     AntigravityQuotaPool pool = id == MetricTileId.AntigravityGeminiQuota ? a.Gemini : a.ClaudeGpt;
-                    // Five-hour quota must stay legible at the compact tile size: use a bright
-                    // contrasting gold rather than the shared dimmed secondary-metric colour.
-                    tile.InnerAccent = Color.FromArgb(255, 220, 120);
+                    // A lighter tint preserves each pool identity without the low contrast
+                    // of the shared dimmed secondary colour at compact tile sizes.
+                    tile.InnerAccent = id == MetricTileId.AntigravityGeminiQuota
+                        ? Color.FromArgb(151, 217, 235) : Color.FromArgb(200, 181, 236);
                     tile.OuterPercent = pool.Weekly.RemainingPercent ?? -1.0;
                     tile.InnerPercent = pool.FiveHour.RemainingPercent ?? -1.0;
                     tile.CenterValue = pool.Weekly.RemainingPercent.HasValue

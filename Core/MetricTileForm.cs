@@ -901,7 +901,7 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
 
         float outerStroke = Math.Max(1.5f, ringSize * 0.115f);
         bool strongInnerRing = MetricTileModel.IsAntigravityTile(data.Id);
-        float innerStroke = Math.Max(1.2f, ringSize * (strongInnerRing ? 0.115f : 0.090f));
+        float innerStroke = Math.Max(1.2f, ringSize * (strongInnerRing ? 0.085f : 0.090f));
         float innerInset = outerStroke + Math.Max(1.0f, ringSize * 0.045f);
 
         DrawRing(
