@@ -291,21 +291,58 @@ internal sealed partial class CodexRadarForm
                 });
             }
 
+            // Locally evidenced events only: TIME (the window's own reset time arrived) and CARD (a
+            // reset card was consumed). Legacy rows written by the old classifier are mapped by their
+            // stored kind; "hard" rows from that era are dropped, because local inference is exactly
+            // what produced events the user never experienced.
             for (int i = history.Entries.Count - 1; i >= 0 && board.ResetEvents.Count < 8; i--)
             {
                 CodexQuotaHistoryEntry entry = history.Entries[i];
                 if (entry == null || string.IsNullOrWhiteSpace(entry.ResetKind)) continue;
-                ResetSpeedResetKind kind = string.Equals(entry.ResetKind, "credit", StringComparison.OrdinalIgnoreCase)
-                    ? ResetSpeedResetKind.Credit
-                    : string.Equals(entry.ResetKind, "natural", StringComparison.OrdinalIgnoreCase)
-                        ? ResetSpeedResetKind.Natural
-                        : ResetSpeedResetKind.Hard;
+                ResetSpeedResetKind kind;
+                if (string.Equals(entry.ResetKind, "card", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(entry.ResetKind, "credit", StringComparison.OrdinalIgnoreCase))
+                {
+                    kind = ResetSpeedResetKind.Card;
+                }
+                else if (string.Equals(entry.ResetKind, "time", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(entry.ResetKind, "natural", StringComparison.OrdinalIgnoreCase))
+                {
+                    kind = ResetSpeedResetKind.Time;
+                }
+                else
+                {
+                    continue;
+                }
+
                 board.ResetEvents.Add(new ResetSpeedResetEvent
                 {
                     TimestampLocal = entry.TimestampUtc.ToLocalTime(),
                     Kind = kind,
                     WeeklyRemainingPercent = entry.WeeklyRemainingPercent
                 });
+            }
+
+            // HARD comes from the public Radar feed, never from a local balance jump. The feed states
+            // when the provider announced a reset; the balance at that moment is whatever the board
+            // already holds, so it is reported as-is rather than reconstructed.
+            if (radar != null && radar.ResetEventKnown && radar.ResetEventUtc != DateTime.MinValue)
+            {
+                DateTime hardLocal = radar.ResetEventUtc.ToLocalTime();
+                if (hardLocal >= nowLocal.Date.AddDays(-6.0) && hardLocal <= nowLocal)
+                {
+                    board.ResetEvents.Add(new ResetSpeedResetEvent
+                    {
+                        TimestampLocal = hardLocal,
+                        Kind = ResetSpeedResetKind.Hard,
+                        WeeklyRemainingPercent = board.WeeklyRemainingPercent
+                    });
+                    board.ResetEvents.Sort(delegate(ResetSpeedResetEvent a, ResetSpeedResetEvent b)
+                    {
+                        return b.TimestampLocal.CompareTo(a.TimestampLocal);
+                    });
+                    while (board.ResetEvents.Count > 8) board.ResetEvents.RemoveAt(board.ResetEvents.Count - 1);
+                }
             }
         }
         catch (Exception ex)

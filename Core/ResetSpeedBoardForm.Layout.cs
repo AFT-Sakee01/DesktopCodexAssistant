@@ -304,13 +304,24 @@ internal sealed partial class ResetSpeedBoardForm
 
     private void DrawResetGates(Graphics g, Rectangle chart, Font smallFont)
     {
-        DateTime start = DateTime.Now.Date.AddDays(-6.0);
-        DateTime end = DateTime.Now.Date.AddDays(1.0);
+        // Share the curve's own time basis. The points are laid out as seven evenly spaced days with
+        // the first at chart.Left and the last at chart.Right, so a gate has to span the same six
+        // days - not seven, and not a window anchored to DateTime.Now while the curve is anchored to
+        // the snapshot. Both mistakes were present: gates sat a seventh of the chart to the left of
+        // the day they belonged to, and a snapshot whose dates were not today's drew no gates at all.
+        List<ResetSpeedQuotaPoint> axis = this.snapshot.QuotaHistory;
+        DateTime start = axis != null && axis.Count > 0
+            ? axis[0].DateLocal.Date
+            : DateTime.Now.Date.AddDays(-6.0);
+        DateTime end = axis != null && axis.Count > 0
+            ? axis[axis.Count - 1].DateLocal.Date
+            : DateTime.Now.Date;
+        double spanDays = Math.Max(1.0, (end - start).TotalDays);
         for (int i = 0; i < this.snapshot.ResetEvents.Count; i++)
         {
             ResetSpeedResetEvent item = this.snapshot.ResetEvents[i];
-            if (item == null || item.TimestampLocal < start || item.TimestampLocal >= end) continue;
-            float ratio = (float)((item.TimestampLocal - start).TotalHours / Math.Max(1.0, (end - start).TotalHours));
+            if (item == null || item.TimestampLocal < start || item.TimestampLocal >= end.AddDays(1.0)) continue;
+            float ratio = (float)((item.TimestampLocal - start).TotalDays / spanDays);
             float x = chart.Left + chart.Width * Math.Max(0.0f, Math.Min(1.0f, ratio));
             Color color = GetResetKindColor(item.Kind);
             using (Pen gate = new Pen(DesignTokens.WithAlpha(color, 190), Math.Max(1.0f, this.LayerScale)))
@@ -624,9 +635,9 @@ internal sealed partial class ResetSpeedBoardForm
     {
         switch (kind)
         {
-            case ResetSpeedResetKind.Credit: return DesignTokens.Colors.WarningDeep;
+            case ResetSpeedResetKind.Card: return DesignTokens.Colors.Warning;
             case ResetSpeedResetKind.Hard: return DesignTokens.Colors.SpeedWindowCountdown;
-            default: return DesignTokens.Colors.Warning;
+            default: return DesignTokens.Colors.QuotaGood;
         }
     }
 
@@ -642,9 +653,9 @@ internal sealed partial class ResetSpeedBoardForm
     {
         switch (kind)
         {
-            case ResetSpeedResetKind.Credit: return "重置卡";
+            case ResetSpeedResetKind.Card: return "重置卡";
             case ResetSpeedResetKind.Hard: return "硬重置";
-            default: return "自然重置";
+            default: return "到点重置";
         }
     }
 
@@ -652,9 +663,9 @@ internal sealed partial class ResetSpeedBoardForm
     {
         switch (kind)
         {
-            case ResetSpeedResetKind.Credit: return "CARD";
+            case ResetSpeedResetKind.Card: return "CARD";
             case ResetSpeedResetKind.Hard: return "HARD";
-            default: return "RESET";
+            default: return "TIME";
         }
     }
 

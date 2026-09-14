@@ -1,6 +1,6 @@
 # Codex / Claude Radar 数据所有者架构
 
-适用版本：2.0.0.99
+适用版本：2.0.1.05
 
 本文说明 `CodexRadarForm` 作为永久 headless owner 时的 Codex 公共 Radar、Codex/Claude 官方额度、服务健康、任务状态和只读投影。
 
@@ -162,7 +162,7 @@ CLD tile 的固定模型标签为 `Claude`，紧凑标题为 `CLD`；额度与�
 
 ### 7.6 Codex 7 天重置与速蹬历史
 
-`CodexQuotaHistoryStore` 仅接收 `ApplyQuotaSnapshot()` 已接受且允许记录 decision 的 Codex family 快照，并且只接收**重置保护改写之前**的那份读数：`ApplyQuotaSnapshot()` 先用 `CaptureAcceptedQuotaForHistory()` 克隆已接受快照，再让 `ApplyQuotaResetProtections()` 原地把展示快照改写成 100；`RecordAcceptedQuotaHistory()` 是写入本存储的唯一入口，只接受这份已接受读数。保护值继续供右侧 tile、provider 缓存与 `codex-quota.ini` 回退使用，但不得进入历史——`Record()` 会把强制的 44 → 100 读成一次重置事件，而 `ForceWeeklyQuotaToFull()` 同时清掉的 `weekly_reset_known` 还会让下一次真实重置失去判定自然重置所需的 anchor。`RunQuotaHistoryProtectionSelfTest()`（`--test-layout`）守这条不变量。每行带 `account_key`，`Record()` 的重置分类与采样间隔过滤只与**同账户**的上一条比较，`GetSnapshot(nowUtc, accountKey)` 只投影该账户的行；在能解析出当前账户的机器上，`Load()` 会丢弃账户不可归属（`account_key` 为 `unknown`）的历史行并立即重写文件——这类行无法事后补归属，留在 `unknown` 桶里看板也永远看不到；解析不出任何账户时不丢弃，因为此时看板本身也跑在 `unknown` 键上。内存立即更新，磁盘由 15 秒 ThreadPool timer 批量写入；普通样本至少间隔 15 分钟，或周余量变化达到 3%，周余量回升达到 5% 时立即登记。旧 reset anchor 前 15 分钟至后 6 小时内的回升标记为自然重置；重置卡计数同时减少时标记为重置卡；其余标记为硬重置。每 6 小时和 owner 退出时原子裁剪到最近 7 天、最多 2048 行。
+`CodexQuotaHistoryStore` 仅接收 `ApplyQuotaSnapshot()` 已接受且允许记录 decision 的 Codex family 快照，并且只接收**重置保护改写之前**的那份读数：`ApplyQuotaSnapshot()` 先用 `CaptureAcceptedQuotaForHistory()` 克隆已接受快照，再让 `ApplyQuotaResetProtections()` 原地把展示快照改写成 100；`RecordAcceptedQuotaHistory()` 是写入本存储的唯一入口，只接受这份已接受读数。保护值继续供右侧 tile、provider 缓存与 `codex-quota.ini` 回退使用，但不得进入历史——`Record()` 会把强制的 44 → 100 读成一次重置事件，而 `ForceWeeklyQuotaToFull()` 同时清掉的 `weekly_reset_known` 还会让下一次真实重置失去判定自然重置所需的 anchor。`RunQuotaHistoryProtectionSelfTest()`（`--test-layout`）守这条不变量。每行带 `account_key`，`Record()` 的重置分类与采样间隔过滤只与**同账户**的上一条比较，`GetSnapshot(nowUtc, accountKey)` 只投影该账户的行；在能解析出当前账户的机器上，`Load()` 会丢弃账户不可归属（`account_key` 为 `unknown`）的历史行并立即重写文件——这类行无法事后补归属，留在 `unknown` 桶里看板也永远看不到；解析不出任何账户时不丢弃，因为此时看板本身也跑在 `unknown` 键上。内存立即更新，磁盘由 15 秒 ThreadPool timer 批量写入；普通样本至少间隔 15 分钟，或周余量变化达到 3%，周余量回升达到 5% 时立即登记。重置分类只接受正向证据，且必须落在接近满额处（`ResetLandingFloorPercent = 95`）：旧 reset anchor 前 15 分钟至后 6 小时内的回升记为 `time`（TIME，绿，到点重置）；窗口未到期但重置卡计数同时减少记为 `card`（CARD，黄，重置卡）；两者都不成立的回升**不再**记为硬重置，而是作为普通样本落盘（`reset_kind` 为空）。取消本地硬重置推断的原因是现场数据：同一账户文件里并存四个不同的 weekly reset anchor，且 provider 与 session 两路读数会在同一秒内交替（例如 20% ↔ 51%，重置卡计数同步抖动），每次交替都被旧的兜底分支读成一次硬重置，累计产生 12 条用户从未经历过的事件。硬重置改由公共 Radar 反馈提供，见 §7.8。每 6 小时和 owner 退出时原子裁剪到最近 7 天、最多 2048 行。
 
 ### 7.7 公共 Radar 重置事件与额外重置提醒
 
@@ -178,7 +178,21 @@ CLD tile 的固定模型标签为 `Claude`，紧凑标题为 `CLD`；额度与�
 
 `RunRadarResetEventDetectionSelfTest()`（`--test-layout`）覆盖以上全部边界。
 
-### 7.8 账户名单与切换
+### 7.8 重置事件三类与图表闸门
+
+`ResetSpeedResetKind` 三值各有独立证据来源，颜色与短标签一一对应：
+
+| 类型 | 短标签 | 颜色 | 证据 |
+|---|---|---|---|
+| `Time` | TIME | 绿（`QuotaGood`） | 本地：上一窗口的 reset anchor 已到期且余量回升至 ≥95% |
+| `Card` | CARD | 黄（`Warning`） | 本地：重置卡计数减少且余量回升至 ≥95% |
+| `Hard` | HARD | 蓝（`SpeedWindowCountdown`） | **公共 Radar 反馈**的重置事件（`CodexRadarSnapshot.ResetEventKnown` / `ResetEventUtc`），不做任何本地推断 |
+
+`BuildResetSpeedBoardSnapshot()` 只把本地历史里 `time` / `card` 两类投影为事件；旧版遗留的 `hard` 行直接跳过，因为它们正是本地推断的产物。HARD 事件另由 Radar 快照补入并按时间倒序合并，上限仍为 8 条。
+
+`DrawResetGates()` 与曲线共用同一时间基准：横轴是 `QuotaHistory` 的七个日点，首点在 `chart.Left`、末点在 `chart.Right`，因此闸门必须按**六天**跨度换算并以快照日期为起止，而不是按 `DateTime.Now` 的七天窗口。旧实现两处都不对——闸门整体左移约七分之一个图宽，且快照日期非当天时一条闸门都画不出来。
+
+### 7.9 账户名单与切换
 
 `CodexAccountStore` 维护本机 Codex 账户名单。名单在正常使用中被动建立：`RefreshCodexAccountIdentity()` 每次解析出账户后调用 `ObserveActiveIdentity()`，首次见到的账户分配一个稳定的 A/B/C… 字母并登记，auth.json 变动时刷新其凭据快照。字母一经分配不再变动，读不到邮箱的账户就以字母作为全名显示。
 

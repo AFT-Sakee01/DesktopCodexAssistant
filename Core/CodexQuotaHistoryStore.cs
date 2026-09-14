@@ -16,6 +16,12 @@ internal sealed class CodexQuotaHistoryStore : IDisposable
     private const int MinimumSampleMinutes = 15;
     private const int ImmediateChangePercent = 3;
     private const int ResetJumpPercent = 5;
+    // A reset refills the pool, so the reading it lands on must be at or near full. Without this
+    // floor any upward step qualified, and the two biggest sources of upward steps on this machine
+    // are not resets at all: a stale provider/session reading arriving after a newer one (the two
+    // series alternate, e.g. 20% <-> 51% within the same second), and a switch between quota pools
+    // that carry different reset anchors. Both produced "hard" rows the user never experienced.
+    private const int ResetLandingFloorPercent = 95;
     private readonly object syncRoot = new object();
     private readonly object flushSyncRoot = new object();
     private readonly string path;
@@ -80,16 +86,24 @@ internal sealed class CodexQuotaHistoryStore : IDisposable
             if (previous != null)
             {
                 int weeklyIncrease = next.WeeklyRemainingPercent - previous.WeeklyRemainingPercent;
-                if (weeklyIncrease >= ResetJumpPercent)
+                // Positive evidence only. There is no "everything else is a hard reset" fallback any
+                // more: a hard reset is something the provider announces, so it is read from the
+                // public Radar feed rather than guessed from a local balance jump. A jump this code
+                // cannot explain is recorded as an ordinary sample with no reset kind.
+                if (weeklyIncrease >= ResetJumpPercent &&
+                    next.WeeklyRemainingPercent >= ResetLandingFloorPercent)
                 {
                     DateTime observedLocal = normalizedUtc.ToLocalTime();
-                    bool scheduled = previous.WeeklyResetKnown &&
+                    // TIME: the window this balance belonged to had actually run out. Requiring the
+                    // previous anchor to have elapsed also rejects a pool switch, which changes the
+                    // anchor while the old one is still in the future.
+                    bool elapsedWindow = previous.WeeklyResetKnown &&
                         previous.WeeklyResetLocal != DateTime.MinValue &&
                         observedLocal >= previous.WeeklyResetLocal.AddMinutes(-15.0) &&
                         observedLocal <= previous.WeeklyResetLocal.AddHours(6.0);
-                    bool usedCredit = previous.ResetCreditsKnown && next.ResetCreditsKnown &&
+                    bool usedCard = previous.ResetCreditsKnown && next.ResetCreditsKnown &&
                         next.ResetCreditCount < previous.ResetCreditCount;
-                    next.ResetKind = scheduled ? "natural" : usedCredit ? "credit" : "hard";
+                    next.ResetKind = elapsedWindow ? "time" : usedCard ? "card" : string.Empty;
                 }
 
                 double minutes = (normalizedUtc - previous.TimestampUtc).TotalMinutes;
@@ -384,9 +398,9 @@ internal sealed class CodexQuotaHistoryStore : IDisposable
                 store.Record("acct-A", 80, 40, true, now.ToLocalTime().AddDays(1), true, 3, now.AddHours(-2));
                 store.Record("acct-A", 99, 95, true, now.ToLocalTime().AddDays(7), true, 2, now);
                 CodexQuotaHistorySnapshot snapshot = store.GetSnapshot(now, "acct-A");
-                if (snapshot.Entries.Count != 2 || !string.Equals(snapshot.Entries[1].ResetKind, "credit", StringComparison.Ordinal))
+                if (snapshot.Entries.Count != 2 || !string.Equals(snapshot.Entries[1].ResetKind, "card", StringComparison.Ordinal))
                 {
-                    throw new InvalidOperationException("Codex seven-day history did not classify a reset-credit jump.");
+                    throw new InvalidOperationException("Codex seven-day history did not classify a spent reset card as CARD.");
                 }
 
                 // A second account writes into the same file but must never appear in, or influence
@@ -408,6 +422,62 @@ internal sealed class CodexQuotaHistoryStore : IDisposable
                     throw new InvalidOperationException("Codex seven-day history unknown-account bucket self-test failed.");
                 }
             }
+            // Reset classification. Every case below is taken from the live history file, where the
+            // old "anything unexplained is a hard reset" fallback produced 12 events the user never
+            // experienced.
+            using (CodexQuotaHistoryStore cls = new CodexQuotaHistoryStore(Path.Combine(root, "classify.jsonl")))
+            {
+                DateTime t0 = now.AddHours(-6.0);
+                DateTime anchorPast = t0.ToLocalTime().AddHours(-1.0);
+                DateTime anchorFuture = t0.ToLocalTime().AddDays(5.0);
+
+                // The real false positive: two sources alternating 20% <-> 51% seconds apart, with the
+                // credit count flapping alongside them. It lands far below full, so it is not a reset
+                // no matter what the credits did.
+                cls.Record("acct", 100, 20, true, anchorFuture, true, 2, t0);
+                cls.Record("acct", 100, 51, true, anchorFuture, true, 0, t0.AddSeconds(12.0));
+                if (cls.GetSnapshot(now, "acct").Entries[1].ResetKind.Length != 0)
+                {
+                    throw new InvalidOperationException(
+                        "A jump that lands below full must not be classified as a reset.");
+                }
+
+                // A pool switch: balance jumps to full but the previous window had not run out and no
+                // card was spent. Nothing explains it, so it is recorded as a plain sample.
+                cls.Record("acct", 100, 99, true, anchorFuture.AddDays(1.0), true, 2, t0.AddMinutes(30.0));
+                if (cls.GetSnapshot(now, "acct").Entries[2].ResetKind.Length != 0)
+                {
+                    throw new InvalidOperationException(
+                        "A refill with neither an elapsed window nor a spent card must not be a reset.");
+                }
+            }
+
+            using (CodexQuotaHistoryStore cls = new CodexQuotaHistoryStore(Path.Combine(root, "classify2.jsonl")))
+            {
+                DateTime t0 = now.AddHours(-6.0);
+                DateTime anchorPast = t0.ToLocalTime().AddMinutes(-30.0);
+                // TIME: the window's own reset time had arrived.
+                cls.Record("acct", 100, 8, true, anchorPast, true, 2, t0);
+                cls.Record("acct", 100, 100, true, anchorPast.AddDays(7.0), true, 2, t0.AddMinutes(20.0));
+                if (cls.GetSnapshot(now, "acct").Entries[1].ResetKind != "time")
+                {
+                    throw new InvalidOperationException("An elapsed window refilling to full must be TIME.");
+                }
+            }
+
+            using (CodexQuotaHistoryStore cls = new CodexQuotaHistoryStore(Path.Combine(root, "classify3.jsonl")))
+            {
+                DateTime t0 = now.AddHours(-6.0);
+                DateTime anchorFuture = t0.ToLocalTime().AddDays(5.0);
+                // CARD: credits dropped as the pool refilled, while the window was still open.
+                cls.Record("acct", 100, 8, true, anchorFuture, true, 2, t0);
+                cls.Record("acct", 100, 100, true, anchorFuture, true, 1, t0.AddMinutes(20.0));
+                if (cls.GetSnapshot(now, "acct").Entries[1].ResetKind != "card")
+                {
+                    throw new InvalidOperationException("A spent card refilling to full must be CARD.");
+                }
+            }
+
             string[] lines = File.ReadAllLines(path, SharedEncoding.Utf8NoBom);
             if (lines.Length != 3)
             {

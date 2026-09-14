@@ -46,8 +46,11 @@ internal sealed partial class ResetSpeedBoardForm
                 WeeklyRemainingPercent = remaining[i]
             });
         }
-        snapshot.ResetEvents.Add(new ResetSpeedResetEvent { TimestampLocal = now.AddDays(-3.0).AddHours(-2), Kind = ResetSpeedResetKind.Credit, WeeklyRemainingPercent = 91 });
-        snapshot.ResetEvents.Add(new ResetSpeedResetEvent { TimestampLocal = now.AddDays(-5.0), Kind = ResetSpeedResetKind.Natural, WeeklyRemainingPercent = 100 });
+        // One of each kind so the three colours and short labels are all visible in the reference
+        // image: CARD yellow, TIME green, HARD (feed-announced) in the speed-window blue.
+        snapshot.ResetEvents.Add(new ResetSpeedResetEvent { TimestampLocal = now.AddDays(-2.0).AddHours(-3), Kind = ResetSpeedResetKind.Hard, WeeklyRemainingPercent = 64 });
+        snapshot.ResetEvents.Add(new ResetSpeedResetEvent { TimestampLocal = now.AddDays(-3.0).AddHours(-2), Kind = ResetSpeedResetKind.Card, WeeklyRemainingPercent = 100 });
+        snapshot.ResetEvents.Add(new ResetSpeedResetEvent { TimestampLocal = now.AddDays(-5.0), Kind = ResetSpeedResetKind.Time, WeeklyRemainingPercent = 100 });
         snapshot.SpeedWindowKnown = true;
         snapshot.SpeedWindowOpen = true;
         snapshot.SpeedWindowOpenedAtKnown = true;
@@ -96,7 +99,7 @@ internal sealed partial class ResetSpeedBoardForm
     {
         ResetSpeedBoardSnapshot fixture = CreateFixtureSnapshot();
         ResetSpeedBoardSnapshot clone = fixture.Clone();
-        if (clone.QuotaHistory.Count != 7 || clone.ResetEvents.Count != 2 ||
+        if (clone.QuotaHistory.Count != 7 || clone.ResetEvents.Count != 3 ||
             clone.ResetCreditCount != 3 || !clone.SpeedWindowOpen ||
             !clone.ResetRadarKnown ||
             !string.Equals(clone.ResetCardStatus, "未宣布", StringComparison.Ordinal) ||
@@ -112,6 +115,26 @@ internal sealed partial class ResetSpeedBoardForm
             !string.Equals(clone.ActiveAccountLetter, "A", StringComparison.Ordinal))
         {
             throw new InvalidOperationException("Reset / Speed board account roster clone self-test failed.");
+        }
+
+        // The three kinds must stay distinguishable: TIME is local and green, CARD is local and
+        // yellow, HARD comes from the public feed. Collapsing any two colours would undo the reason
+        // the local "hard" fallback was removed.
+        Color timeColor = GetResetKindColor(ResetSpeedResetKind.Time);
+        Color cardColor = GetResetKindColor(ResetSpeedResetKind.Card);
+        Color hardColor = GetResetKindColor(ResetSpeedResetKind.Hard);
+        if (timeColor == cardColor || cardColor == hardColor || timeColor == hardColor ||
+            timeColor != DesignTokens.Colors.QuotaGood ||
+            cardColor != DesignTokens.Colors.Warning)
+        {
+            throw new InvalidOperationException("TIME must be green, CARD yellow, and all three kinds distinct.");
+        }
+
+        if (GetResetKindShortLabel(ResetSpeedResetKind.Time) != "TIME" ||
+            GetResetKindShortLabel(ResetSpeedResetKind.Card) != "CARD" ||
+            GetResetKindShortLabel(ResetSpeedResetKind.Hard) != "HARD")
+        {
+            throw new InvalidOperationException("Reset kind short labels must be TIME / CARD / HARD.");
         }
 
         WidgetSettings settings = WidgetSettings.CreateDefaults();

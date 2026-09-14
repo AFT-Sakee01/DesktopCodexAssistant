@@ -2189,11 +2189,13 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         try
         {
             // Same account, same instant, two candidate readings. The forced 100 is the row that used
-            // to reach disk; asserting it still classifies as "hard" keeps this test honest, because a
+            // to reach disk; asserting it still classifies as a reset keeps this test honest, because a
             // classifier change that stopped producing the bug would otherwise let the fix pass vacuously.
+            // The expected kind is "time" rather than the old "hard": local hard inference was removed,
+            // so the baseline window above is elapsed to keep a real positive control.
             string forcedKind = ClassifyQuotaHistoryReset(Path.Combine(root, "forced.jsonl"), accepted, nowUtc);
             string acceptedKind = ClassifyQuotaHistoryReset(Path.Combine(root, "accepted.jsonl"), history, nowUtc);
-            if (!string.Equals(forcedKind, "hard", StringComparison.Ordinal))
+            if (!string.Equals(forcedKind, "time", StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
                     "Quota history protection self-test failed: a forced 100 no longer reproduces the fabricated reset, so the test cannot prove the fix. reset_kind=" + forcedKind);
@@ -2220,7 +2222,9 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
     {
         using (CodexQuotaHistoryStore store = new CodexQuotaHistoryStore(path))
         {
-            store.Record("acct-protection", 44, 44, true, nowUtc.ToLocalTime().AddDays(2.0), false, 0, nowUtc.AddHours(-1.0));
+            // Elapsed baseline window on purpose: it is what makes a forced 100 fabricate a TIME
+            // event, which is the positive control this test needs (see the caller's comment).
+            store.Record("acct-protection", 44, 44, true, nowUtc.ToLocalTime().AddMinutes(-30.0), false, 0, nowUtc.AddHours(-1.0));
             RecordAcceptedQuotaHistory(store, next, false, 0, nowUtc);
             CodexQuotaHistorySnapshot snapshot = store.GetSnapshot(nowUtc, "acct-protection");
             if (snapshot.Entries.Count != 2)

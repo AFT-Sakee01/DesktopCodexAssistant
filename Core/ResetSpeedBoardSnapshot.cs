@@ -162,11 +162,19 @@ internal sealed class ResetSpeedQuotaPoint
     }
 }
 
+// Every kind must be traceable to positive evidence, because an unexplained balance jump is far
+// more often a stale/alternating source reading than a real reset.
 internal enum ResetSpeedResetKind
 {
-    Natural,
-    Hard,
-    Credit
+    // The window's own reset time arrived and the pool refilled. Local evidence, green.
+    Time,
+
+    // A reset card was consumed: the credit count dropped as the pool refilled. Local evidence, yellow.
+    Card,
+
+    // Announced by the public Codex Radar feed. Never inferred locally - the old local fallback
+    // labelled every unexplained jump "hard" and produced events the user never experienced.
+    Hard
 }
 
 internal sealed class ResetSpeedResetEvent
