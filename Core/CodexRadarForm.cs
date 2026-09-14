@@ -4335,7 +4335,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
 
                     if (modelStillSelected)
                     {
-                        // Publish this attempt before preserved caches can mask a partial source failure.
+                        // Publish the independently captured attempt; preserved caches cannot turn its failures into success.
                         ErrorsRuntimeHealth.PublishRadar(readHealth);
                         requestedState.NextRadarStatusRefreshUtc = GetNextCodexRadarScheduledRefreshUtc(
                             DateTime.UtcNow,
