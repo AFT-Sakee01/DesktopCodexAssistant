@@ -207,6 +207,7 @@ internal static class Program
         }
 
         if (HasArg(args, "--render-errorsboard")) return RenderErrorsBoardSamples(args);
+        if (HasArg(args, "--render-calendarboard")) return RenderCalendarBoardSamples(args);
 
         if (HasArg(args, "--render-operation"))
         {
@@ -963,6 +964,9 @@ internal static class Program
             RunNamedSelfTest("SideColumnBalance", SideColumnBalance.RunSelfTest);
             RunNamedSelfTest("WidgetForm.TileColumnRuntime", WidgetForm.RunTileColumnRuntimeSelfTest);
             RunNamedSelfTest("TimingStats", TimingStats.RunSelfTest);
+            RunNamedSelfTest("CalendarBoardSnapshot", CalendarBoardSnapshot.RunSelfTest);
+            RunNamedSelfTest("IcsCalendarParser", IcsCalendarParser.RunSelfTest);
+            RunNamedSelfTest("CalendarAgendaCollector", CalendarAgendaCollector.RunSelfTest);
             return 0;
         }
         catch (Exception ex)
@@ -1274,6 +1278,32 @@ internal static class Program
 
             MetricTileForm.RenderSamples(outputDir);
             Console.WriteLine("Rendered metric tile column samples to " + Path.GetFullPath(outputDir));
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.ToString());
+            LogException(ex);
+            return 1;
+        }
+    }
+
+    private static int RenderCalendarBoardSamples(string[] args)
+    {
+        NativeMethods.AttachToParentConsole();
+        try
+        {
+            NativeMethods.TrySetDpiAware();
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            string outputDir = GetStringArg(args, "--out");
+            if (string.IsNullOrEmpty(outputDir))
+            {
+                outputDir = ".";
+            }
+
+            CalendarBoardForm.RenderSamples(outputDir);
+            Console.WriteLine("Rendered calendar board samples to " + Path.GetFullPath(outputDir));
             return 0;
         }
         catch (Exception ex)
@@ -1904,6 +1934,7 @@ internal static class Program
             CodexIqBoardForm.RunSelfTest();
             ErrorsBoardForm.RunSelfTest();
             ErrorsBoardCollector.RunSelfTest();
+            CalendarBoardForm.RunSelfTest();
             ResetSpeedBoardForm.RunSelfTest();
             SystemDayHistoryStore.RunSelfTest();
             SystemDayBoardForm.RunSelfTest();

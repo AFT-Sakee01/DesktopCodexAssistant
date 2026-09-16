@@ -145,7 +145,7 @@ internal sealed partial class OperationForm
         }
     }
 
-    // The eight left-dock boards. Expanded, they overlap heavily — their tabs are close together
+    // The nine left-dock boards. Expanded, they overlap heavily — their tabs are close together
     // pixels apart while the boards themselves are 400 tall — so two of them visible at once is not
     // a cosmetic glitch: the top one covers the other, and the covered board's own collapse timer
     // then reads the cursor as still inside its bounds and never fires. Mutual exclusion at show
@@ -160,7 +160,8 @@ internal sealed partial class OperationForm
         ResetSpeed,
         SystemDay,
         Captions,
-        Errors
+        Errors,
+        Calendar
     }
 
     // Single place that knows the full membership of the queue. Every expand path routes through
@@ -178,7 +179,8 @@ internal sealed partial class OperationForm
             LeftDockBoardKind.ResetSpeed,
             LeftDockBoardKind.SystemDay,
             LeftDockBoardKind.Captions,
-            LeftDockBoardKind.Errors
+            LeftDockBoardKind.Errors,
+            LeftDockBoardKind.Calendar
         };
     }
 
@@ -232,6 +234,10 @@ internal sealed partial class OperationForm
 
             case LeftDockBoardKind.Captions:
                 HideCaptionsBoardIfVisible();
+                break;
+
+            case LeftDockBoardKind.Calendar:
+                HideCalendarBoardIfVisible();
                 break;
         }
     }

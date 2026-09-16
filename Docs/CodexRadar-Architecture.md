@@ -1,6 +1,6 @@
 # Codex / Claude Radar 数据所有者架构
 
-适用版本：2.0.1.05
+适用版本：2.0.1.07
 
 本文说明 `CodexRadarForm` 作为永久 headless owner 时的 Codex 公共 Radar、Codex/Claude 官方额度、服务健康、任务状态和只读投影。
 
@@ -142,7 +142,7 @@ Codex provider 只读已配置的环境变量或 Codex `auth.json` 凭据，不�
 
 rollout 的 `rate_limits` 块不含任何账户 id（同一个被续用的 session 文件里可以并存两个账户的记录），因此 `IsSessionQuotaEventAttributable()` 对该来源加两道拒绝：事件时间早于当前账户的 `active_since_utc` 时拒绝（本机只见过一个账户时该闸门不启用），事件 `plan_type` 与当前账户 plan 冲突时拒绝。
 
-`quota-decision-history.jsonl` 只记录额度判定所需摘要，不记录 token、提示词、响应正文或授权 header。另有 `codex-quota-seven-day-history.jsonl` 只保存通过保护链的时间、5 小时/周余量、reset anchor、重置卡计数与重置类型；同样不保存凭据、token、请求正文或身份信息。
+`quota-decision-history.jsonl` 只记录额度判定所需摘要，不记录 token、提示词、响应正文或授权 header。另有 `codex-quota-seven-day-history.jsonl` 只保存通过保护链的时间、5 小时/周余量、reset anchor、重置卡计数、重置类型与该读数的来源更新时间；同样不保存凭据、token、请求正文或身份信息。
 
 ### 7.4 Claude 额度
 
@@ -162,7 +162,7 @@ CLD tile 的固定模型标签为 `Claude`，紧凑标题为 `CLD`；额度与�
 
 ### 7.6 Codex 7 天重置与速蹬历史
 
-`CodexQuotaHistoryStore` 仅接收 `ApplyQuotaSnapshot()` 已接受且允许记录 decision 的 Codex family 快照，并且只接收**重置保护改写之前**的那份读数：`ApplyQuotaSnapshot()` 先用 `CaptureAcceptedQuotaForHistory()` 克隆已接受快照，再让 `ApplyQuotaResetProtections()` 原地把展示快照改写成 100；`RecordAcceptedQuotaHistory()` 是写入本存储的唯一入口，只接受这份已接受读数。保护值继续供右侧 tile、provider 缓存与 `codex-quota.ini` 回退使用，但不得进入历史——`Record()` 会把强制的 44 → 100 读成一次重置事件，而 `ForceWeeklyQuotaToFull()` 同时清掉的 `weekly_reset_known` 还会让下一次真实重置失去判定自然重置所需的 anchor。`RunQuotaHistoryProtectionSelfTest()`（`--test-layout`）守这条不变量。每行带 `account_key`，`Record()` 的重置分类与采样间隔过滤只与**同账户**的上一条比较，`GetSnapshot(nowUtc, accountKey)` 只投影该账户的行；在能解析出当前账户的机器上，`Load()` 会丢弃账户不可归属（`account_key` 为 `unknown`）的历史行并立即重写文件——这类行无法事后补归属，留在 `unknown` 桶里看板也永远看不到；解析不出任何账户时不丢弃，因为此时看板本身也跑在 `unknown` 键上。内存立即更新，磁盘由 15 秒 ThreadPool timer 批量写入；普通样本至少间隔 15 分钟，或周余量变化达到 3%，周余量回升达到 5% 时立即登记。重置分类只接受正向证据，且必须落在接近满额处（`ResetLandingFloorPercent = 95`）：旧 reset anchor 前 15 分钟至后 6 小时内的回升记为 `time`（TIME，绿，到点重置）；窗口未到期但重置卡计数同时减少记为 `card`（CARD，黄，重置卡）；两者都不成立的回升**不再**记为硬重置，而是作为普通样本落盘（`reset_kind` 为空）。取消本地硬重置推断的原因是现场数据：同一账户文件里并存四个不同的 weekly reset anchor，且 provider 与 session 两路读数会在同一秒内交替（例如 20% ↔ 51%，重置卡计数同步抖动），每次交替都被旧的兜底分支读成一次硬重置，累计产生 12 条用户从未经历过的事件。硬重置改由公共 Radar 反馈提供，见 §7.8。每 6 小时和 owner 退出时原子裁剪到最近 7 天、最多 2048 行。
+`CodexQuotaHistoryStore` 仅接收 `ApplyQuotaSnapshot()` 已接受且允许记录 decision 的 Codex family 快照，并且只接收**重置保护改写之前**的那份读数：`ApplyQuotaSnapshot()` 先用 `CaptureAcceptedQuotaForHistory()` 克隆已接受快照，再让 `ApplyQuotaResetProtections()` 原地把展示快照改写成 100；`RecordAcceptedQuotaHistory()` 是写入本存储的唯一入口，只接受这份已接受读数。保护值继续供右侧 tile、provider 缓存与 `codex-quota.ini` 回退使用，但不得进入历史——`Record()` 会把强制的 44 → 100 读成一次重置事件，而 `ForceWeeklyQuotaToFull()` 同时清掉的 `weekly_reset_known` 还会让下一次真实重置失去判定自然重置所需的 anchor。`RunQuotaHistoryProtectionSelfTest()`（`--test-layout`）守这条不变量。每行带 `account_key`，`Record()` 的重置分类与采样间隔过滤只与**同账户**的上一条比较，`GetSnapshot(nowUtc, accountKey)` 只投影该账户的行；在能解析出当前账户的机器上，`Load()` 会丢弃账户不可归属（`account_key` 为 `unknown`）的历史行并立即重写文件——这类行无法事后补归属，留在 `unknown` 桶里看板也永远看不到；解析不出任何账户时不丢弃，因为此时看板本身也跑在 `unknown` 键上。内存立即更新，磁盘由 15 秒 ThreadPool timer 批量写入；普通样本至少间隔 15 分钟，或周余量变化达到 3%，周余量回升达到 5% 时立即登记。重置分类只接受正向证据，且必须落在接近满额处（`ResetLandingFloorPercent = 95`）：旧 reset anchor 前 15 分钟至后 6 小时内的回升记为 `time`（TIME，绿，到点重置）；窗口未到期但重置卡计数同时减少记为 `card`（CARD，黄，重置卡）；两者都不成立的回升**不再**记为硬重置，而是作为普通样本落盘（`reset_kind` 为空）。取消本地硬重置推断的原因是现场数据：同一账户文件里并存四个不同的 weekly reset anchor，且 provider 与 session 两路读数会在同一秒内交替（例如 20% ↔ 51%，重置卡计数同步抖动），每次交替都被旧的兜底分支读成一次硬重置，累计产生 12 条用户从未经历过的事件。硬重置改由公共 Radar 反馈提供，见 §7.8。写入前还有两道来源新鲜度闸门，堵住两路读数交替污染历史的根因：`RecordAcceptedQuotaHistory()` 只在 decision 理由不含 `stale_source_ignored` 时调用——环形判定已经因来源滞后拒绝的读数不得绕过判定直接落盘；`Record()` 另带按账户的 `source_updated_utc` 单调闸门，新读数与同账户上一条都带来源时间、且新来源时间早于上一条时直接丢弃，不写入也不参与分类。两道都必要：前者挡住本进程判定过的滞后读数，后者挡住判定未标记（例如首条、冷启动或换账户后）仍然乱序到达的读数；来源时间未知时不拦截，否则无法定时的来源会让历史彻底停写。现场 2026-09-14 09:50:36 同一秒内 session 51% 与 provider 20% 交替的序列由 `CodexQuotaHistoryStore.RunSelfTest()`（`--test-layout`）按到达顺序回放固定，并同时守住“更新的读数仍然落盘”“无来源时间的读数仍然落盘”两个反向用例。每 6 小时和 owner 退出时原子裁剪到最近 7 天、最多 2048 行。
 
 ### 7.7 公共 Radar 重置事件与额外重置提醒
 

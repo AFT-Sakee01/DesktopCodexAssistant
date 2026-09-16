@@ -21,6 +21,7 @@
 | `Docs/NetworkMonitor-Architecture.md` | Network Dock |
 | `Docs/PowerThermal-Architecture.md` | Power/Thermal owner |
 | `Docs/ErrorsBoard-Architecture.md` | ERRORS 三分区、采集/投影边界及元数据状态文件 |
+| `Docs/CalendarBoard-Architecture.md` | 日历看板、ICS 订阅接入、两种视图、内部日程与隐私边界 |
 | `Docs/SystemDayBoard-Architecture.md` | 系统日记、按日历史、峰值/热区数据契约 |
 | `Docs/Captions-Translator-Architecture.md` | 字幕程序与 DCA 的职责、管道、显示及数据边界 |
 | `Docs/Hardware-Support.md` | 硬件支持与设备家族差异 |

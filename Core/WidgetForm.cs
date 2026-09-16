@@ -70,6 +70,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
     private bool chinaEgressOutsideConfirmed;
     private WidgetSettings savedSettings;
     private readonly ErrorsBoardCollector errorsCollector = new ErrorsBoardCollector();
+    private readonly CalendarAgendaCollector calendarCollector = new CalendarAgendaCollector();
     private PerfSnapshot snapshot;
     private int tickCount;
     private DateTime memoryCriticalSinceUtc;
@@ -331,6 +332,12 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         this.operationForm.ErrorsSnapshotProvider = this.errorsCollector.GetSnapshot;
         this.operationForm.ErrorsScanRequested = this.errorsCollector.RequestScan;
         this.operationForm.ErrorsCollectionVisibilityChanged = this.errorsCollector.SetVisible;
+        // Same contract for the calendar feeds: this hidden host owns the fetch cadence, and the
+        // board only ever receives an already-published clone.
+        this.operationForm.CalendarSnapshotProvider = this.calendarCollector.GetSnapshot;
+        this.operationForm.CalendarRefreshRequested = this.calendarCollector.RequestRefresh;
+        this.operationForm.CalendarCollectionVisibilityChanged = this.calendarCollector.SetVisible;
+        this.operationForm.CalendarSettingsWriter = PersistCalendarPreference;
         this.operationForm.CodexIqSnapshotProvider = delegate
         {
             if (this.codexRadarForm == null || this.codexRadarForm.IsDisposed)
@@ -987,6 +994,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         }
 
         this.errorsCollector.Dispose();
+        this.calendarCollector.Dispose();
         DisposeSystemDayHistory();
 
         if (this.networkMonitorForm != null)
@@ -1071,6 +1079,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         if (IsPowerResumeEventType(eventType))
         {
             this.errorsCollector.Resume();
+            this.calendarCollector.Resume();
             RecordSystemDayResume();
             if (this.operationForm != null && !this.operationForm.IsDisposed)
             {
@@ -1756,6 +1765,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
                 input.GuardFailed = guard != null && (guard.LastActionDetail ?? string.Empty).Contains("失败");
                 return input;
             });
+            this.calendarCollector.Tick(this.CurrentSettings);
             UiHangWatchdog.MarkUiCheckpoint("widget.main_tick:metric_tiles");
             PushMetricTileFeed();
 
@@ -1912,6 +1922,32 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         ApplyRuntimeSettings(this.savedSettings);
         this.lastSettingsWriteUtc = GetSettingsWriteUtc();
         Program.LogInfo("Settings saved.");
+    }
+
+    // The calendar board owns exactly one persisted preference (its view mode). Route it through
+    // the committed settings the same way the guard panel does, so a board click cannot overwrite
+    // fields the settings window changed since this host last applied them.
+    private bool PersistCalendarPreference(Action<WidgetSettings> mutate)
+    {
+        if (mutate == null)
+        {
+            return false;
+        }
+
+        try
+        {
+            WidgetSettings baseline = this.savedSettings == null
+                ? (this.CurrentSettings == null ? WidgetSettings.CreateDefaults() : this.CurrentSettings.Clone())
+                : this.savedSettings.Clone();
+            mutate(baseline);
+            SaveSettings(baseline);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Program.LogException(ex);
+            return false;
+        }
     }
 
     private void PersistGuardStateFromOperationPanel(WidgetSettings guardState)

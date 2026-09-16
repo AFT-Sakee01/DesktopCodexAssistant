@@ -2720,7 +2720,10 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         if (quotaKnown && displaySnapshot != null)
         {
             RecordQuotaBurnSamples(quotaState, displaySnapshot, detectedUtc);
-            if (family == CodexRadarSoftwareMode.Codex && logDecision && historySnapshot != null)
+            if (family == CodexRadarSoftwareMode.Codex &&
+                logDecision &&
+                historySnapshot != null &&
+                IsQuotaReadingEligibleForHistory(quotaDecision))
             {
                 CodexResetCreditsSnapshot credits = GetCodexResetCreditsDisplaySnapshot();
                 int activeCredits = credits != null && credits.Known
@@ -8931,6 +8934,23 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
     // The only writer into the seven-day store. It takes the accepted source reading on purpose:
     // handing it the protected display snapshot is the defect RunQuotaHistoryProtectionSelfTest()
     // guards, so the parameter is named for what it must receive.
+    // The seven-day history may only record readings the delta-tracking chain actually accepted.
+    //
+    // That chain already recognises a lagging source and answers "stale_source_ignored", but the
+    // history write used to run unconditionally, so the very readings the rings had just refused
+    // still reached disk. On this machine the refused reading was a rollout sample sitting minutes
+    // behind the provider, which is how the file ended up holding two interleaved series.
+    private static bool IsQuotaReadingEligibleForHistory(QuotaRingDecisionInfo decision)
+    {
+        if (decision == null)
+        {
+            return true;
+        }
+
+        string reason = decision.Reason ?? string.Empty;
+        return reason.IndexOf("stale_source_ignored", StringComparison.Ordinal) < 0;
+    }
+
     private static void RecordAcceptedQuotaHistory(
         CodexQuotaHistoryStore store,
         CodexQuotaSnapshot accepted,
@@ -8951,6 +8971,8 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             accepted.WeeklyResetLocal,
             resetCreditsKnown,
             activeResetCredits,
+            accepted.SourceUpdatedKnown,
+            accepted.SourceUpdatedUtc,
             detectedUtc);
     }
 

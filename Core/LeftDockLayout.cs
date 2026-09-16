@@ -70,7 +70,8 @@ internal static class LeftDockLayout
         EdgeDockTabRole.ResetSpeed,
         EdgeDockTabRole.SystemDay,
         EdgeDockTabRole.Captions,
-        EdgeDockTabRole.Errors
+        EdgeDockTabRole.Errors,
+        EdgeDockTabRole.Calendar
     };
 
     public static Rectangle ResolveWorkArea(WidgetSettings settings)
@@ -96,6 +97,8 @@ internal static class LeftDockLayout
                 return settings.SystemDayBoardTransparencyOverridePercent;
             case EdgeDockTabRole.Captions:
                 return settings.CaptionsBoardTransparencyOverridePercent;
+            case EdgeDockTabRole.Calendar:
+                return settings.CalendarBoardTransparencyOverridePercent;
             default:
                 return settings.SpecBoardTransparencyOverridePercent;
         }
@@ -119,6 +122,8 @@ internal static class LeftDockLayout
                 return settings.SystemDayBoardScaleOverridePercent;
             case EdgeDockTabRole.Captions:
                 return settings.CaptionsBoardScaleOverridePercent;
+            case EdgeDockTabRole.Calendar:
+                return settings.CalendarBoardScaleOverridePercent;
             default:
                 return settings.SpecBoardScaleOverridePercent;
         }
@@ -264,6 +269,7 @@ internal static class LeftDockLayout
             case EdgeDockTabRole.SystemDay: return "系统日记";
             case EdgeDockTabRole.Errors: return "ERRORS 故障";
             case EdgeDockTabRole.Captions: return "字幕 Captions";
+            case EdgeDockTabRole.Calendar: return "日历 Calendar";
             default: return role.ToString();
         }
     }
@@ -297,6 +303,7 @@ internal static class LeftDockLayout
         for (int f = 0; f < scales.Length; f++)
         for (int g = 0; g < scales.Length; g++)
         for (int h = 0; h < scales.Length; h++)
+        for (int i9 = 0; i9 < scales.Length; i9++)
         {
             settings.NetworkMonitorScaleOverridePercent = scales[a];
             settings.SpecBoardScaleOverridePercent = scales[b];
@@ -306,6 +313,7 @@ internal static class LeftDockLayout
             settings.ResetSpeedBoardScaleOverridePercent = scales[f];
             settings.CaptionsBoardScaleOverridePercent = scales[g];
             settings.SystemDayBoardScaleOverridePercent = scales[h];
+            settings.CalendarBoardScaleOverridePercent = scales[i9];
             Rectangle[] bounds = ResolveAutoTabBounds(settings, workArea, 1.0f);
             for (int i = 0; i < bounds.Length; i++)
             {
@@ -328,11 +336,12 @@ internal static class LeftDockLayout
         constrained.SystemDayBoardScaleOverridePercent = 200;
         constrained.CaptionsBoardScaleOverridePercent = 200;
         constrained.ErrorsBoardScaleOverridePercent = 200;
-        // Height chosen so the eight 200%-scaled 30-logical-tall tabs (60px each = 480px body) leave
-        // exactly 70px of whitespace across the seven gaps between them (10px/gap at 100% spacing).
-        Rectangle gapLimitedWorkArea = new Rectangle(0, 0, 800, 550);
+        constrained.CalendarBoardScaleOverridePercent = 200;
+        // Height chosen so the nine 200%-scaled 30-logical-tall tabs (60px each = 540px body) leave
+        // exactly 80px of whitespace across the eight gaps between them (10px/gap at 100% spacing).
+        Rectangle gapLimitedWorkArea = new Rectangle(0, 0, 800, 620);
         Rectangle[] gapLimited = ResolveAutoTabBounds(constrained, gapLimitedWorkArea, 1.0f);
-        if (gapLimited.Length != 8 || gapLimited[0].Top != gapLimitedWorkArea.Top ||
+        if (gapLimited.Length != 9 || gapLimited[0].Top != gapLimitedWorkArea.Top ||
             gapLimited[gapLimited.Length - 1].Bottom != gapLimitedWorkArea.Bottom ||
             gapLimited[1].Top - gapLimited[0].Bottom != 10)
         {
@@ -368,10 +377,10 @@ internal static class LeftDockLayout
         int compactWhitespace = EdgeColumnSpacing.ResolveDistributedWhitespacePixels(
             arranged.LeftDockButtonGapPixels,
             workArea.Height - compactBodyHeight);
-        // arranged.LeftDockButtonOrder only lists six roles; Captions/Errors are not in that explicit
-        // order but remains enabled, so ResolveEnabledQueue appends it after them -- the same
+        // arranged.LeftDockButtonOrder only lists six roles; Captions/Errors/Calendar are not in that
+        // explicit order but remain enabled, so ResolveEnabledQueue appends them after it -- the same
         // fallback that silently drops the retired CodexTask id from a pre-merge saved order.
-        if (compact.Length != 8 || compactRoles.Length != 8 ||
+        if (compact.Length != 9 || compactRoles.Length != 9 ||
             compactRoles[0] != EdgeDockTabRole.SystemDay ||
             compactRoles[1] != EdgeDockTabRole.ResetSpeed ||
             compactRoles[2] != EdgeDockTabRole.CodexIq ||
@@ -380,14 +389,17 @@ internal static class LeftDockLayout
             compactRoles[5] != EdgeDockTabRole.SpecBoard ||
             compactRoles[6] != EdgeDockTabRole.Captions ||
             compactRoles[7] != EdgeDockTabRole.Errors ||
-            compact[1].Top - compact[0].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 0, 7) ||
-            compact[2].Top - compact[1].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 1, 7) ||
-            compact[3].Top - compact[2].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 2, 7) ||
-            compact[4].Top - compact[3].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 3, 7) ||
-            compact[5].Top - compact[4].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 4, 7) ||
-            compact[6].Top - compact[5].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 5, 7))
+            compactRoles[8] != EdgeDockTabRole.Calendar ||
+            compact[1].Top - compact[0].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 0, 8) ||
+            compact[2].Top - compact[1].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 1, 8) ||
+            compact[3].Top - compact[2].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 2, 8) ||
+            compact[4].Top - compact[3].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 3, 8) ||
+            compact[5].Top - compact[4].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 4, 8) ||
+            compact[6].Top - compact[5].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 5, 8) ||
+            compact[7].Top - compact[6].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 6, 8) ||
+            compact[8].Top - compact[7].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 7, 8))
         {
-            throw new InvalidOperationException("Left dock eight-role custom order or percentage spacing self-test failed.");
+            throw new InvalidOperationException("Left dock nine-role custom order or percentage spacing self-test failed.");
         }
 
         arranged.LeftDockButtonGapPixels = 0;
@@ -469,6 +481,7 @@ internal static class LeftDockLayout
         settings.ResetSpeedBoardTransparencyOverridePercent = 86;
         settings.SystemDayBoardTransparencyOverridePercent = 87;
         settings.CaptionsBoardTransparencyOverridePercent = 88;
+        settings.CalendarBoardTransparencyOverridePercent = 89;
         settings.NetworkMonitorScaleOverridePercent = 45;
         settings.SpecBoardScaleOverridePercent = 85;
         settings.CodexTaskBoardScaleOverridePercent = 125;
@@ -477,6 +490,7 @@ internal static class LeftDockLayout
         settings.ResetSpeedBoardScaleOverridePercent = 196;
         settings.SystemDayBoardScaleOverridePercent = 197;
         settings.CaptionsBoardScaleOverridePercent = 198;
+        settings.CalendarBoardScaleOverridePercent = 199;
         if (ResolveTransparencyOverride(settings, EdgeDockTabRole.Network) != 41 ||
             ResolveTransparencyOverride(settings, EdgeDockTabRole.SpecBoard) != 52 ||
             ResolveTransparencyOverride(settings, EdgeDockTabRole.Guard) != 74 ||
@@ -484,6 +498,7 @@ internal static class LeftDockLayout
             ResolveTransparencyOverride(settings, EdgeDockTabRole.ResetSpeed) != 86 ||
             ResolveTransparencyOverride(settings, EdgeDockTabRole.SystemDay) != 87 ||
             ResolveTransparencyOverride(settings, EdgeDockTabRole.Captions) != 88 ||
+            ResolveTransparencyOverride(settings, EdgeDockTabRole.Calendar) != 89 ||
             ResolveScaleOverride(settings, EdgeDockTabRole.Network) != 45 ||
             ResolveScaleOverride(settings, EdgeDockTabRole.SpecBoard) != 85 ||
             ResolveScaleOverride(settings, EdgeDockTabRole.Guard) != 175 ||
@@ -491,6 +506,7 @@ internal static class LeftDockLayout
             ResolveScaleOverride(settings, EdgeDockTabRole.ResetSpeed) != 196 ||
             ResolveScaleOverride(settings, EdgeDockTabRole.SystemDay) != 197 ||
             ResolveScaleOverride(settings, EdgeDockTabRole.Captions) != 198 ||
+            ResolveScaleOverride(settings, EdgeDockTabRole.Calendar) != 199 ||
             !IsPresentationBlocked(true, false) ||
             !IsPresentationBlocked(false, true) ||
             IsPresentationBlocked(false, false))
@@ -587,6 +603,7 @@ internal static class LeftDockLayout
         if (settings.IsColumnModuleHidden(true, role.ToString())) return false;
 
         if (role == EdgeDockTabRole.Errors) return settings.ErrorsBoardLeftDockEnabled;
+        if (role == EdgeDockTabRole.Calendar) return settings.CalendarBoardLeftDockEnabled;
         return role == EdgeDockTabRole.Network ||
             role == EdgeDockTabRole.SpecBoard ||
             role == EdgeDockTabRole.Guard ||
@@ -759,6 +776,8 @@ internal static class LeftDockLayout
                 return settings.SystemDayBoardLeftDockTabCenterY;
             case EdgeDockTabRole.Captions:
                 return settings.CaptionsBoardLeftDockTabCenterY;
+            case EdgeDockTabRole.Calendar:
+                return settings.CalendarBoardLeftDockTabCenterY;
             default:
                 return settings.SpecBoardLeftDockTabCenterY;
         }

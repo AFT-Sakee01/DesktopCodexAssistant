@@ -12,7 +12,8 @@ internal enum EdgeDockTabRole
     ResetSpeed,
     SystemDay,
     Captions,
-    Errors
+    Errors,
+    Calendar
 }
 
 // A 5x30 logical right-pointing trapezoid parked against the left screen edge. It is the only
@@ -152,6 +153,8 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
                 return DesignTokens.Colors.WarningDeep;
             case EdgeDockTabRole.Captions:
                 return DesignTokens.Colors.CaptionsAccent;
+            case EdgeDockTabRole.Calendar:
+                return DesignTokens.Colors.CalendarAccent;
             default:
                 return DesignTokens.Colors.GlyphMuted;
         }
@@ -599,7 +602,8 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
             BurnInProtection.ResetSpeedBoardSalt,
             BurnInProtection.SystemDayBoardSalt,
             BurnInProtection.CaptionsBoardSalt,
-            BurnInProtection.ErrorsBoardSalt
+            BurnInProtection.ErrorsBoardSalt,
+            BurnInProtection.CalendarBoardSalt
         };
         for (int i = 0; i < boardSalts.Length; i++)
         {
@@ -706,7 +710,8 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
             EdgeDockTabRole.ResetSpeed,
             EdgeDockTabRole.SystemDay,
             EdgeDockTabRole.Captions,
-            EdgeDockTabRole.Errors
+            EdgeDockTabRole.Errors,
+            EdgeDockTabRole.Calendar
         };
         for (int i = 0; i < roles.Length; i++)
         {

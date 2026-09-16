@@ -45,6 +45,9 @@ internal static class DesignTokens
         // by any of the other seven dock role accents (Network blue, SpecBoard/SystemDay orange,
         // CodexTask green, Guard magenta, CodexIq cyan, ResetSpeed yellow).
         public static readonly Color CaptionsAccent = Color.FromArgb(140, 122, 255);
+        // Ninth left-dock role accent (Calendar). Mint/teal is the only remaining hue not already
+        // spoken for by the other eight dock accents, so the tab stays identifiable at 5x30 px.
+        public static readonly Color CalendarAccent = Color.FromArgb(94, 214, 186);
         public static readonly Color NetworkDown = Color.FromArgb(73, 184, 255);
         public static readonly Color NetworkUp = Color.FromArgb(255, 100, 115);
         public static readonly Color SpeedWindowCountdown = Color.FromArgb(56, 189, 248);

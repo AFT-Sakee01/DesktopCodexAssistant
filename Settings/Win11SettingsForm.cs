@@ -31,6 +31,8 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
     private const string GlobalLayoutEditCommandName = "GlobalLayoutEditCommand";
     private const string ClaudeSetupTokenCommandName = "ClaudeSetupTokenCommand";
     private const string DeepSeekApiKeyCommandName = "DeepSeekApiKeyCommand";
+    private const string CalendarGoogleIcsCommandName = "CalendarGoogleIcsCommand";
+    private const string CalendarMicrosoftIcsCommandName = "CalendarMicrosoftIcsCommand";
 
     private static readonly Color MicaBase = DesignTokens.SettingsWarmTheme.WindowBase;
     private static readonly Color MicaLayer = DesignTokens.SettingsWarmTheme.InputBackground;
@@ -554,6 +556,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             new string[] { "重置与速蹬看板", "ResetSpeedBoardTransparencyOverridePercent", "ResetSpeedBoardScaleOverridePercent", "ResetSpeedBoardLeftDockTabCenterY", "ResetSpeedBoardAutoHideSeconds" },
             new string[] { "系统日记看板", "SystemDayBoardSmoothingEnabled", "SystemDayBoardTransparencyOverridePercent", "SystemDayBoardScaleOverridePercent", "SystemDayBoardLeftDockTabCenterY", "SystemDayBoardAutoHideSeconds" },
             new string[] { "字幕看板", "CaptionsBoardTransparencyOverridePercent", "CaptionsBoardScaleOverridePercent", "CaptionsBoardLeftDockTabCenterY", "CaptionsBoardAutoHideSeconds" },
+            new string[] { "日历看板", "CalendarBoardLeftDockEnabled", "CalendarBoardViewMode", CalendarGoogleIcsCommandName, "CalendarGoogleIcsEnabled", CalendarMicrosoftIcsCommandName, "CalendarMicrosoftIcsEnabled", "CalendarRefreshMinutes", "CalendarInternalAgendaEnabled", "CalendarWeekStartsMonday", "CalendarBoardTransparencyOverridePercent", "CalendarBoardScaleOverridePercent", "CalendarBoardLeftDockTabCenterY", "CalendarBoardAutoHideSeconds" },
             new string[] { "!测试", "AlertTestEnabled" }
         });
     }
@@ -788,6 +791,16 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             return BuildDeepSeekApiKeyEditor();
         }
 
+        if (string.Equals(propertyName, CalendarGoogleIcsCommandName, StringComparison.Ordinal))
+        {
+            return BuildCalendarIcsEditor(CalendarSourceKind.Google, CalendarGoogleIcsCommandName);
+        }
+
+        if (string.Equals(propertyName, CalendarMicrosoftIcsCommandName, StringComparison.Ordinal))
+        {
+            return BuildCalendarIcsEditor(CalendarSourceKind.Microsoft, CalendarMicrosoftIcsCommandName);
+        }
+
         PropertyInfo property = typeof(WidgetSettings).GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
         if (property == null || !property.CanRead || !property.CanWrite ||
             (property.PropertyType == typeof(string[]) &&
@@ -859,6 +872,199 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         card.HintLabel.Text = GetSettingHint(DeepSeekApiKeyCommandName);
         card.BackColor = Color.Transparent;
         return new SettingEditor(DeepSeekApiKeyCommandName, card, button);
+    }
+
+    private SettingEditor BuildCalendarIcsEditor(CalendarSourceKind source, string commandName)
+    {
+        Button button = BuildCommandButton(
+            GetCalendarIcsButtonText(source),
+            false,
+            GetCalendarIcsAccentColor(source));
+        button.Width = 227;
+        button.Height = 54;
+        button.Click += delegate { OpenCalendarIcsDialog(source, button); };
+
+        SettingRow card = new SettingRow(button, GetUiFont(10.0f), GetUiFont(8.5f));
+        card.Width = 1152;
+        card.Margin = new Padding(0);
+        card.TitleLabel.Text = GetSettingTitle(commandName);
+        card.HintLabel.Text = GetSettingHint(commandName);
+        card.BackColor = Color.Transparent;
+        return new SettingEditor(commandName, card, button);
+    }
+
+    private static string GetCalendarIcsButtonText(CalendarSourceKind source)
+    {
+        return CalendarIcsLinkStore.IsConfigured(source) ? "更换链接" : "粘贴链接";
+    }
+
+    private static Color GetCalendarIcsAccentColor(CalendarSourceKind source)
+    {
+        return CalendarIcsLinkStore.IsConfigured(source)
+            ? DesignTokens.Colors.CalendarAccent
+            : DesignTokens.Colors.Warning;
+    }
+
+    private void RefreshCalendarIcsButton(CalendarSourceKind source, Button sourceButton)
+    {
+        if (sourceButton == null || sourceButton.IsDisposed)
+        {
+            return;
+        }
+
+        sourceButton.Text = GetCalendarIcsButtonText(source);
+        OnSettingChanged();
+    }
+
+    // The link is a credential: the dialog never echoes a stored value back into the text box, and
+    // the status line only ever shows host plus length. Pasting replaces; clearing deletes the
+    // DPAPI file. Nothing here reaches the network.
+    private void OpenCalendarIcsDialog(CalendarSourceKind source, Button sourceButton)
+    {
+        Form dialog = new Form();
+        try
+        {
+            string display = CalendarBoardSnapshot.DescribeSource(source);
+            dialog.Text = display + " 日历订阅链接";
+            dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+            dialog.StartPosition = FormStartPosition.CenterParent;
+            dialog.ShowInTaskbar = false;
+            dialog.MaximizeBox = false;
+            dialog.MinimizeBox = false;
+            dialog.AutoScaleMode = AutoScaleMode.None;
+            dialog.BackColor = MicaBase;
+            dialog.ForeColor = TextSecondary;
+            dialog.Font = GetUiFont(9.5f);
+            dialog.ClientSize = new Size(720, 300);
+
+            const int marginLeft = 24;
+            int width = dialog.ClientSize.Width - marginLeft * 2;
+            int y = 20;
+
+            Label intro = new Label();
+            intro.AutoSize = false;
+            intro.Width = width;
+            intro.Font = GetUiFont(9.5f);
+            intro.ForeColor = TextPrimary;
+            intro.Text = source == CalendarSourceKind.Google
+                ? "Google 日历 → 设置 → 选择日历 → 「日历的私密地址」→ 复制 iCal 格式地址。"
+                : "Outlook 网页版 → 日历 → 共享 → 发布日历 → 选择「可以查看所有详细信息」→ 复制 ICS 链接。";
+            intro.Height = GetWrappedTextHeight(intro.Text, intro.Font, width, 8);
+            intro.Location = new Point(marginLeft, y);
+            dialog.Controls.Add(intro);
+            y += intro.Height + 10;
+
+            Label warning = new Label();
+            warning.AutoSize = false;
+            warning.Width = width;
+            warning.Font = GetUiFont(8.5f);
+            warning.ForeColor = DesignTokens.Colors.Warning;
+            warning.Text = "该链接等同凭据：拿到它的人可以读取整本日历。本机以当前用户 DPAPI 加密保存，不写入 settings.ini，也不会出现在日志里。";
+            warning.Height = GetWrappedTextHeight(warning.Text, warning.Font, width, 8);
+            warning.Location = new Point(marginLeft, y);
+            dialog.Controls.Add(warning);
+            y += warning.Height + 12;
+
+            TextBox linkBox = new TextBox();
+            linkBox.Width = width;
+            linkBox.Font = GetUiFont(9.5f);
+            linkBox.BackColor = ControlBg;
+            linkBox.ForeColor = TextPrimary;
+            linkBox.BorderStyle = BorderStyle.FixedSingle;
+            linkBox.UseSystemPasswordChar = true;
+            linkBox.Location = new Point(marginLeft, y);
+            dialog.Controls.Add(linkBox);
+            y += linkBox.Height + 10;
+
+            Label statusHint = new Label();
+            statusHint.AutoSize = false;
+            statusHint.Width = width;
+            statusHint.Font = GetUiFont(8.5f);
+            statusHint.ForeColor = TextTertiary;
+            statusHint.Text = "当前：" + DescribeStoredCalendarLink(source);
+            statusHint.Height = GetWrappedTextHeight(statusHint.Text, statusHint.Font, width, 8);
+            statusHint.Location = new Point(marginLeft, y);
+            dialog.Controls.Add(statusHint);
+            y += statusHint.Height + 16;
+
+            Button save = BuildCommandButton("保存", true);
+            save.Width = DesignTokens.Sizes.SettingsPrimaryButtonWidth;
+            save.Location = new Point(marginLeft, y);
+            dialog.Controls.Add(save);
+
+            Button clear = BuildCommandButton("清除", false);
+            clear.Width = DesignTokens.Sizes.SettingsButtonWidth;
+            clear.Location = new Point(save.Right + DesignTokens.Spacing.SettingsButtonGap, y);
+            dialog.Controls.Add(clear);
+
+            Button close = BuildCommandButton("关闭", false);
+            close.Width = DesignTokens.Sizes.SettingsButtonWidth;
+            close.Location = new Point(clear.Right + DesignTokens.Spacing.SettingsButtonGap, y);
+            close.Click += delegate { dialog.Close(); };
+            dialog.Controls.Add(close);
+
+            dialog.ClientSize = new Size(dialog.ClientSize.Width, save.Bottom + 20);
+
+            save.Click += delegate
+            {
+                string reason;
+                if (!CalendarIcsLinkStore.TryValidate(linkBox.Text, out reason))
+                {
+                    statusHint.ForeColor = DesignTokens.Colors.Danger;
+                    statusHint.Text = "未保存：" + reason;
+                    return;
+                }
+
+                try
+                {
+                    CalendarIcsLinkStore.Write(source, linkBox.Text);
+                    linkBox.Text = string.Empty;
+                    statusHint.ForeColor = TextTertiary;
+                    statusHint.Text = "当前：" + DescribeStoredCalendarLink(source);
+                    RefreshCalendarIcsButton(source, sourceButton);
+                }
+                catch (Exception ex)
+                {
+                    statusHint.ForeColor = DesignTokens.Colors.Danger;
+                    statusHint.Text = "保存失败：" + ex.GetType().Name;
+                }
+            };
+
+            clear.Click += delegate
+            {
+                try
+                {
+                    CalendarIcsLinkStore.Clear(source);
+                    linkBox.Text = string.Empty;
+                    statusHint.ForeColor = TextTertiary;
+                    statusHint.Text = "当前：" + DescribeStoredCalendarLink(source);
+                    RefreshCalendarIcsButton(source, sourceButton);
+                }
+                catch (Exception ex)
+                {
+                    statusHint.ForeColor = DesignTokens.Colors.Danger;
+                    statusHint.Text = "清除失败：" + ex.GetType().Name;
+                }
+            };
+
+            dialog.ShowDialog(this);
+        }
+        finally
+        {
+            dialog.Dispose();
+        }
+    }
+
+    private static string DescribeStoredCalendarLink(CalendarSourceKind source)
+    {
+        string errorCode;
+        string stored = CalendarIcsLinkStore.TryRead(source, out errorCode);
+        if (stored.Length == 0)
+        {
+            return errorCode.Length > 0 ? "读取失败（" + errorCode + "）" : "未配置";
+        }
+
+        return CalendarIcsLinkStore.DescribeForDisplay(stored);
     }
 
     private void OpenDeepSeekApiKeyDialog(Button sourceButton)
@@ -1636,7 +1842,8 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             string.Equals(propertyName, "ErrorsBoardLeftDockTabCenterY", StringComparison.Ordinal) ||
             string.Equals(propertyName, "ResetSpeedBoardLeftDockTabCenterY", StringComparison.Ordinal) ||
             string.Equals(propertyName, "SystemDayBoardLeftDockTabCenterY", StringComparison.Ordinal) ||
-            string.Equals(propertyName, "CaptionsBoardLeftDockTabCenterY", StringComparison.Ordinal);
+            string.Equals(propertyName, "CaptionsBoardLeftDockTabCenterY", StringComparison.Ordinal) ||
+            string.Equals(propertyName, "CalendarBoardLeftDockTabCenterY", StringComparison.Ordinal);
     }
 
     private Control BuildLeftDockTabCenterEditor()
@@ -3326,6 +3533,17 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             "CaptionsBoardAutoHideSeconds",
             "CaptionsBoardTransparencyOverridePercent",
             "CaptionsBoardScaleOverridePercent",
+            "CalendarBoardLeftDockEnabled",
+            "CalendarBoardViewMode",
+            "CalendarGoogleIcsEnabled",
+            "CalendarMicrosoftIcsEnabled",
+            "CalendarRefreshMinutes",
+            "CalendarInternalAgendaEnabled",
+            "CalendarWeekStartsMonday",
+            "CalendarBoardLeftDockTabCenterY",
+            "CalendarBoardAutoHideSeconds",
+            "CalendarBoardTransparencyOverridePercent",
+            "CalendarBoardScaleOverridePercent",
             "RightTileAutoArrangeEnabled",
             "RightTileButtonOrder",
             "RightTileButtonGapPixels",
@@ -3357,6 +3575,8 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             "CodexQuotaWeeklyBaselineAutoRepairEnabled",
             ClaudeSetupTokenCommandName,
             DeepSeekApiKeyCommandName,
+            CalendarGoogleIcsCommandName,
+            CalendarMicrosoftIcsCommandName,
             "AiRequestProtectionAutoEnabled",
             "AiRequestProtectionManualBlockEnabled",
             "AiChinaEgressGuardEnabled",
@@ -3426,7 +3646,8 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             "ErrorsBoardLeftDockTabCenterY",
             "ResetSpeedBoardLeftDockTabCenterY",
             "SystemDayBoardLeftDockTabCenterY",
-            "CaptionsBoardLeftDockTabCenterY"
+            "CaptionsBoardLeftDockTabCenterY",
+            "CalendarBoardLeftDockTabCenterY"
         };
         for (int i = 0; i < names.Length; i++)
         {
@@ -4196,12 +4417,15 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "CaptionOverlaySettledLines", new NumericRange(WidgetSettings.MinCaptionOverlaySettledLines, WidgetSettings.MaxCaptionOverlaySettledLines) },
         { "CodexIqBoardLeftDockTabCenterY", new NumericRange(WidgetSettings.AutoLeftDockTabCenterY, 1000000) },
         { "ErrorsBoardLeftDockTabCenterY", new NumericRange(WidgetSettings.AutoLeftDockTabCenterY, 1000000) },
+        { "CalendarBoardLeftDockTabCenterY", new NumericRange(WidgetSettings.AutoLeftDockTabCenterY, 1000000) },
         { "CodexIqBoardAutoHideSeconds", new NumericRange(WidgetSettings.MinCodexIqBoardAutoHideSeconds, WidgetSettings.MaxCodexIqBoardAutoHideSeconds) },
         { "ErrorsScanIntervalSeconds", new NumericRange(30, 3600) },
         { "ErrorsWindowHours", new NumericRange(1, 168) },
         { "ErrorsMemoryBaselineMultiplier", new NumericRange(2, 10) },
         { "ErrorsDiskBurstGib", new NumericRange(1, 128) },
         { "ErrorsBoardAutoHideSeconds", new NumericRange(WidgetSettings.MinErrorsBoardAutoHideSeconds, WidgetSettings.MaxErrorsBoardAutoHideSeconds) },
+        { "CalendarBoardAutoHideSeconds", new NumericRange(WidgetSettings.MinCalendarBoardAutoHideSeconds, WidgetSettings.MaxCalendarBoardAutoHideSeconds) },
+        { "CalendarRefreshMinutes", new NumericRange(WidgetSettings.MinCalendarRefreshMinutes, WidgetSettings.MaxCalendarRefreshMinutes) },
         { "ResetSpeedBoardLeftDockTabCenterY", new NumericRange(WidgetSettings.AutoLeftDockTabCenterY, 1000000) },
         { "ResetSpeedBoardAutoHideSeconds", new NumericRange(WidgetSettings.MinResetSpeedBoardAutoHideSeconds, WidgetSettings.MaxResetSpeedBoardAutoHideSeconds) },
         { "SystemDayBoardLeftDockTabCenterY", new NumericRange(WidgetSettings.AutoLeftDockTabCenterY, 1000000) },
@@ -4222,6 +4446,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "GuardBoardScaleOverridePercent", new NumericRange(WidgetSettings.MinWindowScaleOverridePercent, WidgetSettings.MaxWindowScaleOverridePercent) },
         { "CodexIqBoardScaleOverridePercent", new NumericRange(WidgetSettings.MinWindowScaleOverridePercent, WidgetSettings.MaxWindowScaleOverridePercent) },
         { "ErrorsBoardScaleOverridePercent", new NumericRange(WidgetSettings.MinWindowScaleOverridePercent, WidgetSettings.MaxWindowScaleOverridePercent) },
+        { "CalendarBoardScaleOverridePercent", new NumericRange(WidgetSettings.MinWindowScaleOverridePercent, WidgetSettings.MaxWindowScaleOverridePercent) },
         { "ResetSpeedBoardScaleOverridePercent", new NumericRange(WidgetSettings.MinWindowScaleOverridePercent, WidgetSettings.MaxWindowScaleOverridePercent) },
         { "SystemDayBoardScaleOverridePercent", new NumericRange(WidgetSettings.MinWindowScaleOverridePercent, WidgetSettings.MaxWindowScaleOverridePercent) },
         { "CaptionsBoardScaleOverridePercent", new NumericRange(WidgetSettings.MinWindowScaleOverridePercent, WidgetSettings.MaxWindowScaleOverridePercent) },
@@ -4233,6 +4458,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "GuardBoardTransparencyOverridePercent", new NumericRange(WidgetSettings.MinWindowTransparencyOverridePercent, WidgetSettings.MaxWindowTransparencyOverridePercent) },
         { "CodexIqBoardTransparencyOverridePercent", new NumericRange(WidgetSettings.MinWindowTransparencyOverridePercent, WidgetSettings.MaxWindowTransparencyOverridePercent) },
         { "ErrorsBoardTransparencyOverridePercent", new NumericRange(WidgetSettings.MinWindowTransparencyOverridePercent, WidgetSettings.MaxWindowTransparencyOverridePercent) },
+        { "CalendarBoardTransparencyOverridePercent", new NumericRange(WidgetSettings.MinWindowTransparencyOverridePercent, WidgetSettings.MaxWindowTransparencyOverridePercent) },
         { "ResetSpeedBoardTransparencyOverridePercent", new NumericRange(WidgetSettings.MinWindowTransparencyOverridePercent, WidgetSettings.MaxWindowTransparencyOverridePercent) },
         { "SystemDayBoardTransparencyOverridePercent", new NumericRange(WidgetSettings.MinWindowTransparencyOverridePercent, WidgetSettings.MaxWindowTransparencyOverridePercent) },
         { "CaptionsBoardTransparencyOverridePercent", new NumericRange(WidgetSettings.MinWindowTransparencyOverridePercent, WidgetSettings.MaxWindowTransparencyOverridePercent) },
@@ -4314,6 +4540,19 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "GuardBoardAutoHideSeconds", "GUARD 自动收回秒数" },
         { "CodexIqBoardLeftDockTabCenterY", "Codex IQ 标签中心 Y" },
         { "ErrorsBoardLeftDockTabCenterY", "ERRORS 标签中心 Y" },
+        { "CalendarBoardLeftDockTabCenterY", "日历标签中心 Y" },
+        { "CalendarBoardLeftDockEnabled", "显示日历标签" },
+        { "CalendarBoardViewMode", "默认视图" },
+        { "CalendarBoardAutoHideSeconds", "日历自动收回秒数" },
+        { "CalendarBoardScaleOverridePercent", "日历看板缩放覆盖" },
+        { "CalendarBoardTransparencyOverridePercent", "日历看板整体透明度覆盖" },
+        { "CalendarGoogleIcsEnabled", "读取 Google 日历" },
+        { "CalendarMicrosoftIcsEnabled", "读取 Microsoft 日历" },
+        { "CalendarRefreshMinutes", "日历刷新间隔（分钟）" },
+        { "CalendarInternalAgendaEnabled", "合并显示 DCA 自身日程" },
+        { "CalendarWeekStartsMonday", "日历模式周一为一周起点" },
+        { CalendarGoogleIcsCommandName, "Google 日历订阅链接" },
+        { CalendarMicrosoftIcsCommandName, "Microsoft 日历订阅链接" },
         { "CodexIqBoardAutoHideSeconds", "Codex IQ 自动收回秒数" },
         { "ErrorsBoardLeftDockEnabled", "显示 ERRORS 标签" },
         { "ErrorsScanIntervalSeconds", "事件扫描间隔（秒）" },
@@ -4526,7 +4765,20 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "GuardBoardLeftDockTabCenterY", "自动模式按八看板队列计算位置；手动模式填写屏幕坐标 Y。" },
         { "GuardBoardAutoHideSeconds", "范围 0-600 秒；0 表示展开后不自动收回。" },
         { "CodexIqBoardLeftDockTabCenterY", "自动模式按八看板队列计算位置；手动模式填写屏幕坐标 Y。" },
-        { "ErrorsBoardLeftDockTabCenterY", "自动模式按八看板队列计算位置；手动模式填写屏幕坐标 Y。" },
+        { "ErrorsBoardLeftDockTabCenterY", "自动模式按九看板队列计算位置；手动模式填写屏幕坐标 Y。" },
+        { "CalendarBoardLeftDockTabCenterY", "自动模式按九看板队列计算位置；手动模式填写屏幕坐标 Y。" },
+        { "CalendarBoardLeftDockEnabled", "关闭后左缘不再出现日历标签，采集也随之停止；其余八个停靠位不受影响。" },
+        { "CalendarBoardViewMode", "看板打开时的默认视图；在看板头部切换「时间轴 / 日历」会写回这一项。" },
+        { "CalendarBoardAutoHideSeconds", "范围 0-600 秒；0 表示展开后不自动收回。" },
+        { "CalendarBoardScaleOverridePercent", "−1 = 跟随全局分辨率兼容缩放；40–200 只覆盖日历看板及其停靠标签。" },
+        { "CalendarBoardTransparencyOverridePercent", "−1 = 跟随全局整体透明度；0–90 只覆盖日历看板及其停靠标签。" },
+        { "CalendarGoogleIcsEnabled", "开启后按刷新间隔读取已保存的 Google 订阅链接；未粘贴链接时只显示提示，不发起请求。" },
+        { "CalendarMicrosoftIcsEnabled", "开启后按刷新间隔读取已保存的 Outlook 发布链接；未粘贴链接时只显示提示，不发起请求。" },
+        { "CalendarRefreshMinutes", "范围 5–240 分钟；只在看板展开时计时，连续失败会自动退避到最长 60 分钟。" },
+        { "CalendarInternalAgendaEnabled", "把夜间时段、GUARD 亮屏/电源锁定、额度重置时刻与速蹬窗口叠加到同一条时间轴；全部来自已有缓存快照，不新增采样。" },
+        { "CalendarWeekStartsMonday", "只影响日历模式的月网格列序；关闭后以周日为一周起点。" },
+        { CalendarGoogleIcsCommandName, "粘贴 Google 日历的「iCal 格式的私密地址」。只读订阅，不修改远端日历；链接以当前用户 DPAPI 加密保存在本机，不写入 settings.ini。" },
+        { CalendarMicrosoftIcsCommandName, "粘贴 Outlook「发布日历」生成的 ICS 链接。只读订阅，不修改远端日历；链接以当前用户 DPAPI 加密保存在本机，不写入 settings.ini。" },
         { "CodexIqBoardAutoHideSeconds", "范围 0-600 秒；0 表示展开后不自动收回。" },
         { "ErrorsBoardAutoHideSeconds", "范围 0-600 秒；0 表示展开后不自动收回。" },
         { "ResetSpeedBoardLeftDockTabCenterY", "自动模式按八看板队列计算位置；手动模式填写屏幕坐标 Y。" },

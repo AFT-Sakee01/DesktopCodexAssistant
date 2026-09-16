@@ -142,6 +142,14 @@ internal enum CodexTaskBoardView
     Timeline
 }
 
+// Calendar board display modes. Timeline answers "what does this one day look like hour by hour";
+// Month answers "where are the busy days". Both read the same cache-only snapshot.
+internal enum CalendarBoardViewMode
+{
+    Timeline,
+    Month
+}
+
 internal enum OperationPrimaryPanelMode
 {
     Auto,
@@ -182,7 +190,7 @@ internal sealed class WidgetSettings
     public const int DefaultColumnGroupOffsetY = 0;
     public static readonly string[] DefaultLeftDockButtonOrder = new string[]
     {
-        "Network", "SpecBoard", "Guard", "CodexIq", "ResetSpeed", "SystemDay", "Captions", "Errors"
+        "Network", "SpecBoard", "Guard", "CodexIq", "ResetSpeed", "SystemDay", "Captions", "Errors", "Calendar"
     };
     // Guard board: the fourth dock member. It borrows the Spec board's footprint the same way the
     // docked network panel does, so it has no width/height settings of its own.
@@ -204,6 +212,14 @@ internal sealed class WidgetSettings
     public const int MinCaptionsBoardAutoHideSeconds = 0;
     public const int MaxCaptionsBoardAutoHideSeconds = 600;
     public const int DefaultCaptionsBoardAutoHideSeconds = 30;
+    public const int MinCalendarBoardAutoHideSeconds = 0;
+    public const int MaxCalendarBoardAutoHideSeconds = 600;
+    public const int DefaultCalendarBoardAutoHideSeconds = 30;
+    // Refresh floor of five minutes: an ICS subscription is a static document the provider itself
+    // regenerates on a several-minute cadence, so polling faster only costs battery and bandwidth.
+    public const int MinCalendarRefreshMinutes = 5;
+    public const int MaxCalendarRefreshMinutes = 240;
+    public const int DefaultCalendarRefreshMinutes = 15;
     // Display guard is deliberately an hourly dial. The 1..24 hour bound gives agents and the UI
     // the same predictable contract; legacy half-hour values normalize to one hour.
     public static readonly int[] GuardDisplayMinuteSteps = BuildHourlyMinuteSteps(1, 24);
@@ -298,7 +314,7 @@ internal sealed class WidgetSettings
     public const int DefaultNightDimLuminancePercent = 60;
     public const int MinWindowScaleOverridePercent = -1;
     public const int MaxWindowScaleOverridePercent = 200;
-    private const int CurrentSettingsVersion = 111;
+    private const int CurrentSettingsVersion = 112;
     internal const int MinCaptionOverlayFontSize = 12;
     internal const int MaxCaptionOverlayFontSize = 48;
     internal const int DefaultCaptionOverlayFontSize = 22;
@@ -428,6 +444,7 @@ internal sealed class WidgetSettings
     public int ResetSpeedBoardTransparencyOverridePercent { get; set; }
     public int SystemDayBoardTransparencyOverridePercent { get; set; }
     public int CaptionsBoardTransparencyOverridePercent { get; set; }
+    public int CalendarBoardTransparencyOverridePercent { get; set; }
     public bool NightScheduleEnabled { get; set; }
     public int NightScheduleStartMinutes { get; set; }
     public int NightScheduleEndMinutes { get; set; }
@@ -450,6 +467,7 @@ internal sealed class WidgetSettings
     public int ResetSpeedBoardScaleOverridePercent { get; set; }
     public int SystemDayBoardScaleOverridePercent { get; set; }
     public int CaptionsBoardScaleOverridePercent { get; set; }
+    public int CalendarBoardScaleOverridePercent { get; set; }
     public int PowerThermalManualEnergySaverThresholdPercent { get; set; }
     // true: the power module is drawn as a strip at the bottom of the main widget and the
     // standalone window stays hidden. false: the standalone window is shown as before.
@@ -521,6 +539,19 @@ internal sealed class WidgetSettings
     public bool CaptionsBoardLeftDockEnabled { get; set; }
     public int CaptionsBoardLeftDockTabCenterY { get; set; }
     public int CaptionsBoardAutoHideSeconds { get; set; }
+    // Ninth dock member. Unlike the eight historical slots this one is genuinely optional: a user
+    // with no calendar account gains nothing from a ninth always-visible tab.
+    public bool CalendarBoardLeftDockEnabled { get; set; }
+    public int CalendarBoardLeftDockTabCenterY { get; set; }
+    public int CalendarBoardAutoHideSeconds { get; set; }
+    public CalendarBoardViewMode CalendarBoardViewMode { get; set; }
+    // The subscription URLs themselves are credentials and live DPAPI-protected outside settings.ini;
+    // only the enable flags are settings. See CalendarIcsLinkStore.
+    public bool CalendarGoogleIcsEnabled { get; set; }
+    public bool CalendarMicrosoftIcsEnabled { get; set; }
+    public int CalendarRefreshMinutes { get; set; }
+    public bool CalendarInternalAgendaEnabled { get; set; }
+    public bool CalendarWeekStartsMonday { get; set; }
     // Program guard for the external translation stack (GenieX NPU server, its sanitize proxy and
     // LiveCaptionsTranslator). Unlike the captions board's read-only monitoring, this restarts
     // whichever of the three is missing: system sleep tears all three down, and a half-dead stack
@@ -985,6 +1016,7 @@ internal sealed class WidgetSettings
         this.ResetSpeedBoardTransparencyOverridePercent = defaults.ResetSpeedBoardTransparencyOverridePercent;
         this.SystemDayBoardTransparencyOverridePercent = defaults.SystemDayBoardTransparencyOverridePercent;
         this.CaptionsBoardTransparencyOverridePercent = defaults.CaptionsBoardTransparencyOverridePercent;
+        this.CalendarBoardTransparencyOverridePercent = defaults.CalendarBoardTransparencyOverridePercent;
         this.NightScheduleEnabled = defaults.NightScheduleEnabled;
         this.NightScheduleStartMinutes = defaults.NightScheduleStartMinutes;
         this.NightScheduleEndMinutes = defaults.NightScheduleEndMinutes;
@@ -1007,6 +1039,7 @@ internal sealed class WidgetSettings
         this.ResetSpeedBoardScaleOverridePercent = defaults.ResetSpeedBoardScaleOverridePercent;
         this.SystemDayBoardScaleOverridePercent = defaults.SystemDayBoardScaleOverridePercent;
         this.CaptionsBoardScaleOverridePercent = defaults.CaptionsBoardScaleOverridePercent;
+        this.CalendarBoardScaleOverridePercent = defaults.CalendarBoardScaleOverridePercent;
         this.PowerThermalIntegratedEnabled = defaults.PowerThermalIntegratedEnabled;
         this.PowerThermalManualEnergySaverThresholdPercent = defaults.PowerThermalManualEnergySaverThresholdPercent;
         this.NetworkMonitorAdapterId = defaults.NetworkMonitorAdapterId;
@@ -1069,6 +1102,15 @@ internal sealed class WidgetSettings
         this.CaptionsBoardLeftDockEnabled = defaults.CaptionsBoardLeftDockEnabled;
         this.CaptionsBoardLeftDockTabCenterY = defaults.CaptionsBoardLeftDockTabCenterY;
         this.CaptionsBoardAutoHideSeconds = defaults.CaptionsBoardAutoHideSeconds;
+        this.CalendarBoardLeftDockEnabled = defaults.CalendarBoardLeftDockEnabled;
+        this.CalendarBoardLeftDockTabCenterY = defaults.CalendarBoardLeftDockTabCenterY;
+        this.CalendarBoardAutoHideSeconds = defaults.CalendarBoardAutoHideSeconds;
+        this.CalendarBoardViewMode = defaults.CalendarBoardViewMode;
+        this.CalendarGoogleIcsEnabled = defaults.CalendarGoogleIcsEnabled;
+        this.CalendarMicrosoftIcsEnabled = defaults.CalendarMicrosoftIcsEnabled;
+        this.CalendarRefreshMinutes = defaults.CalendarRefreshMinutes;
+        this.CalendarInternalAgendaEnabled = defaults.CalendarInternalAgendaEnabled;
+        this.CalendarWeekStartsMonday = defaults.CalendarWeekStartsMonday;
         this.TranslatorKeepAliveEnabled = defaults.TranslatorKeepAliveEnabled;
         this.CodexAppKeepAliveEnabled = defaults.CodexAppKeepAliveEnabled;
         this.ClaudeAppKeepAliveEnabled = defaults.ClaudeAppKeepAliveEnabled;
@@ -1237,6 +1279,7 @@ internal sealed class WidgetSettings
         settings.ResetSpeedBoardTransparencyOverridePercent = -1;
         settings.SystemDayBoardTransparencyOverridePercent = -1;
         settings.CaptionsBoardTransparencyOverridePercent = -1;
+        settings.CalendarBoardTransparencyOverridePercent = -1;
         settings.NightScheduleEnabled = false;
         settings.NightScheduleStartMinutes = DefaultNightScheduleStartMinutes;
         settings.NightScheduleEndMinutes = DefaultNightScheduleEndMinutes;
@@ -1259,6 +1302,7 @@ internal sealed class WidgetSettings
         settings.ResetSpeedBoardScaleOverridePercent = -1;
         settings.SystemDayBoardScaleOverridePercent = -1;
         settings.CaptionsBoardScaleOverridePercent = -1;
+        settings.CalendarBoardScaleOverridePercent = -1;
         settings.PowerThermalIntegratedEnabled = true;
         settings.PowerThermalManualEnergySaverThresholdPercent = DefaultPowerThermalManualEnergySaverThresholdPercent;
         settings.NetworkMonitorAdapterId = string.Empty;
@@ -1321,6 +1365,15 @@ internal sealed class WidgetSettings
         settings.CaptionsBoardLeftDockEnabled = true;
         settings.CaptionsBoardLeftDockTabCenterY = AutoLeftDockTabCenterY;
         settings.CaptionsBoardAutoHideSeconds = DefaultCaptionsBoardAutoHideSeconds;
+        settings.CalendarBoardLeftDockEnabled = true;
+        settings.CalendarBoardLeftDockTabCenterY = AutoLeftDockTabCenterY;
+        settings.CalendarBoardAutoHideSeconds = DefaultCalendarBoardAutoHideSeconds;
+        settings.CalendarBoardViewMode = CalendarBoardViewMode.Timeline;
+        settings.CalendarGoogleIcsEnabled = false;
+        settings.CalendarMicrosoftIcsEnabled = false;
+        settings.CalendarRefreshMinutes = DefaultCalendarRefreshMinutes;
+        settings.CalendarInternalAgendaEnabled = true;
+        settings.CalendarWeekStartsMonday = true;
         settings.TranslatorKeepAliveEnabled = false;
         settings.CodexAppKeepAliveEnabled = false;
         settings.ClaudeAppKeepAliveEnabled = false;
@@ -1493,6 +1546,7 @@ internal sealed class WidgetSettings
         settings.ResetSpeedBoardTransparencyOverridePercent = -1;
         settings.SystemDayBoardTransparencyOverridePercent = -1;
         settings.CaptionsBoardTransparencyOverridePercent = -1;
+        settings.CalendarBoardTransparencyOverridePercent = -1;
         settings.NightScheduleEnabled = false;
         settings.NightScheduleStartMinutes = DefaultNightScheduleStartMinutes;
         settings.NightScheduleEndMinutes = DefaultNightScheduleEndMinutes;
@@ -1515,6 +1569,7 @@ internal sealed class WidgetSettings
         settings.ResetSpeedBoardScaleOverridePercent = -1;
         settings.SystemDayBoardScaleOverridePercent = -1;
         settings.CaptionsBoardScaleOverridePercent = -1;
+        settings.CalendarBoardScaleOverridePercent = -1;
         settings.PowerThermalIntegratedEnabled = true;
         settings.PowerThermalManualEnergySaverThresholdPercent = DefaultPowerThermalManualEnergySaverThresholdPercent;
         settings.NetworkMonitorAdapterId = "";
@@ -1575,6 +1630,15 @@ internal sealed class WidgetSettings
         settings.CaptionsBoardLeftDockEnabled = true;
         settings.CaptionsBoardLeftDockTabCenterY = AutoLeftDockTabCenterY;
         settings.CaptionsBoardAutoHideSeconds = DefaultCaptionsBoardAutoHideSeconds;
+        settings.CalendarBoardLeftDockEnabled = true;
+        settings.CalendarBoardLeftDockTabCenterY = AutoLeftDockTabCenterY;
+        settings.CalendarBoardAutoHideSeconds = DefaultCalendarBoardAutoHideSeconds;
+        settings.CalendarBoardViewMode = CalendarBoardViewMode.Timeline;
+        settings.CalendarGoogleIcsEnabled = false;
+        settings.CalendarMicrosoftIcsEnabled = false;
+        settings.CalendarRefreshMinutes = DefaultCalendarRefreshMinutes;
+        settings.CalendarInternalAgendaEnabled = true;
+        settings.CalendarWeekStartsMonday = true;
         settings.TranslatorKeepAliveEnabled = false;
         settings.CodexAppKeepAliveEnabled = false;
         settings.ClaudeAppKeepAliveEnabled = false;
@@ -1741,6 +1805,7 @@ internal sealed class WidgetSettings
             ResetSpeedBoardTransparencyOverridePercent = this.ResetSpeedBoardTransparencyOverridePercent,
             SystemDayBoardTransparencyOverridePercent = this.SystemDayBoardTransparencyOverridePercent,
             CaptionsBoardTransparencyOverridePercent = this.CaptionsBoardTransparencyOverridePercent,
+            CalendarBoardTransparencyOverridePercent = this.CalendarBoardTransparencyOverridePercent,
             NightScheduleEnabled = this.NightScheduleEnabled,
             NightScheduleStartMinutes = this.NightScheduleStartMinutes,
             NightScheduleEndMinutes = this.NightScheduleEndMinutes,
@@ -1763,6 +1828,7 @@ internal sealed class WidgetSettings
             ResetSpeedBoardScaleOverridePercent = this.ResetSpeedBoardScaleOverridePercent,
             SystemDayBoardScaleOverridePercent = this.SystemDayBoardScaleOverridePercent,
             CaptionsBoardScaleOverridePercent = this.CaptionsBoardScaleOverridePercent,
+            CalendarBoardScaleOverridePercent = this.CalendarBoardScaleOverridePercent,
             PowerThermalIntegratedEnabled = this.PowerThermalIntegratedEnabled,
             PowerThermalManualEnergySaverThresholdPercent = this.PowerThermalManualEnergySaverThresholdPercent,
             NetworkMonitorAdapterId = this.NetworkMonitorAdapterId,
@@ -1827,6 +1893,15 @@ internal sealed class WidgetSettings
             CaptionsBoardLeftDockEnabled = this.CaptionsBoardLeftDockEnabled,
             CaptionsBoardLeftDockTabCenterY = this.CaptionsBoardLeftDockTabCenterY,
             CaptionsBoardAutoHideSeconds = this.CaptionsBoardAutoHideSeconds,
+            CalendarBoardLeftDockEnabled = this.CalendarBoardLeftDockEnabled,
+            CalendarBoardLeftDockTabCenterY = this.CalendarBoardLeftDockTabCenterY,
+            CalendarBoardAutoHideSeconds = this.CalendarBoardAutoHideSeconds,
+            CalendarBoardViewMode = this.CalendarBoardViewMode,
+            CalendarGoogleIcsEnabled = this.CalendarGoogleIcsEnabled,
+            CalendarMicrosoftIcsEnabled = this.CalendarMicrosoftIcsEnabled,
+            CalendarRefreshMinutes = this.CalendarRefreshMinutes,
+            CalendarInternalAgendaEnabled = this.CalendarInternalAgendaEnabled,
+            CalendarWeekStartsMonday = this.CalendarWeekStartsMonday,
             TranslatorKeepAliveEnabled = this.TranslatorKeepAliveEnabled,
             CodexAppKeepAliveEnabled = this.CodexAppKeepAliveEnabled,
             ClaudeAppKeepAliveEnabled = this.ClaudeAppKeepAliveEnabled,
@@ -2019,6 +2094,7 @@ internal sealed class WidgetSettings
         this.ResetSpeedBoardTransparencyOverridePercent = Clamp(this.ResetSpeedBoardTransparencyOverridePercent, MinWindowTransparencyOverridePercent, MaxWindowTransparencyOverridePercent);
         this.SystemDayBoardTransparencyOverridePercent = Clamp(this.SystemDayBoardTransparencyOverridePercent, MinWindowTransparencyOverridePercent, MaxWindowTransparencyOverridePercent);
         this.CaptionsBoardTransparencyOverridePercent = Clamp(this.CaptionsBoardTransparencyOverridePercent, MinWindowTransparencyOverridePercent, MaxWindowTransparencyOverridePercent);
+        this.CalendarBoardTransparencyOverridePercent = Clamp(this.CalendarBoardTransparencyOverridePercent, MinWindowTransparencyOverridePercent, MaxWindowTransparencyOverridePercent);
         this.NightScheduleStartMinutes = Clamp(this.NightScheduleStartMinutes, MinNightScheduleMinutes, MaxNightScheduleMinutes);
         this.NightScheduleEndMinutes = Clamp(this.NightScheduleEndMinutes, MinNightScheduleMinutes, MaxNightScheduleMinutes);
         this.NightDimLuminancePercent = Clamp(this.NightDimLuminancePercent, MinNightDimLuminancePercent, MaxNightDimLuminancePercent);
@@ -2035,6 +2111,7 @@ internal sealed class WidgetSettings
         this.ResetSpeedBoardScaleOverridePercent = NormalizeWindowScaleOverride(this.ResetSpeedBoardScaleOverridePercent);
         this.SystemDayBoardScaleOverridePercent = NormalizeWindowScaleOverride(this.SystemDayBoardScaleOverridePercent);
         this.CaptionsBoardScaleOverridePercent = NormalizeWindowScaleOverride(this.CaptionsBoardScaleOverridePercent);
+        this.CalendarBoardScaleOverridePercent = NormalizeWindowScaleOverride(this.CalendarBoardScaleOverridePercent);
         this.MetricTileExpandWidth = Clamp(this.MetricTileExpandWidth, MinMetricTileExpandWidth, MaxMetricTileExpandWidth);
         this.MetricTileExpandHeight = Clamp(this.MetricTileExpandHeight, MinMetricTileExpandHeight, MaxMetricTileExpandHeight);
         this.PowerThermalManualEnergySaverThresholdPercent = Clamp(
@@ -2099,6 +2176,13 @@ internal sealed class WidgetSettings
         this.SystemDayBoardAutoHideSeconds = Clamp(this.SystemDayBoardAutoHideSeconds, MinSystemDayBoardAutoHideSeconds, MaxSystemDayBoardAutoHideSeconds);
         this.CaptionsBoardLeftDockTabCenterY = NormalizeLeftDockTabCenterY(this.CaptionsBoardLeftDockTabCenterY);
         this.CaptionsBoardAutoHideSeconds = Clamp(this.CaptionsBoardAutoHideSeconds, MinCaptionsBoardAutoHideSeconds, MaxCaptionsBoardAutoHideSeconds);
+        this.CalendarBoardLeftDockTabCenterY = NormalizeLeftDockTabCenterY(this.CalendarBoardLeftDockTabCenterY);
+        this.CalendarBoardAutoHideSeconds = Clamp(this.CalendarBoardAutoHideSeconds, MinCalendarBoardAutoHideSeconds, MaxCalendarBoardAutoHideSeconds);
+        this.CalendarRefreshMinutes = Clamp(this.CalendarRefreshMinutes, MinCalendarRefreshMinutes, MaxCalendarRefreshMinutes);
+        if (!Enum.IsDefined(typeof(CalendarBoardViewMode), this.CalendarBoardViewMode))
+        {
+            this.CalendarBoardViewMode = CalendarBoardViewMode.Timeline;
+        }
         this.GuardDisplayMinutes = NormalizeGuardDisplayMinutes(this.GuardDisplayMinutes);
         this.GuardOfflineThresholdMinutes = NormalizeGuardOfflineThresholdMinutes(this.GuardOfflineThresholdMinutes);
         this.GuardSleepSinceUtcTicks = NormalizeUtcTicks(this.GuardSleepSinceUtcTicks);
@@ -2974,6 +3058,18 @@ internal sealed class WidgetSettings
         // Errors to the normalized queue without disturbing the user's order or hidden IDs.
         if (sourceFileExists && settingsVersion < 111) saveAfterMigration = true;
 
+        if (sourceFileExists && settingsVersion < 112)
+        {
+            // Version 112 adds the ninth dock member (Calendar). New fields already came from
+            // CreateDefaults, and NormalizeColumnButtonOrder appends the new id to the saved queue
+            // without touching the user's existing order or hidden ids. The two account sources
+            // arrive OFF: linking a calendar is an explicit act, and this migration must never
+            // start reading a subscription the user has not pasted yet.
+            settings.CalendarGoogleIcsEnabled = false;
+            settings.CalendarMicrosoftIcsEnabled = false;
+            saveAfterMigration = true;
+        }
+
         if (saveAfterMigration && saveAfterMigrationToSamePath)
         {
             try
@@ -2999,7 +3095,8 @@ internal sealed class WidgetSettings
             NormalizeLeftDockTabCenterY(settings.ErrorsBoardLeftDockTabCenterY) == AutoLeftDockTabCenterY &&
             NormalizeLeftDockTabCenterY(settings.ResetSpeedBoardLeftDockTabCenterY) == AutoLeftDockTabCenterY &&
             NormalizeLeftDockTabCenterY(settings.SystemDayBoardLeftDockTabCenterY) == AutoLeftDockTabCenterY &&
-            NormalizeLeftDockTabCenterY(settings.CaptionsBoardLeftDockTabCenterY) == AutoLeftDockTabCenterY;
+            NormalizeLeftDockTabCenterY(settings.CaptionsBoardLeftDockTabCenterY) == AutoLeftDockTabCenterY &&
+            NormalizeLeftDockTabCenterY(settings.CalendarBoardLeftDockTabCenterY) == AutoLeftDockTabCenterY;
     }
 
     private static bool AreAllMetricTilePositionsAutomatic(WidgetSettings settings)
@@ -3127,6 +3224,7 @@ internal sealed class WidgetSettings
             "ResetSpeedBoardTransparencyOverridePercent=" + this.ResetSpeedBoardTransparencyOverridePercent,
             "SystemDayBoardTransparencyOverridePercent=" + this.SystemDayBoardTransparencyOverridePercent,
             "CaptionsBoardTransparencyOverridePercent=" + this.CaptionsBoardTransparencyOverridePercent,
+            "CalendarBoardTransparencyOverridePercent=" + this.CalendarBoardTransparencyOverridePercent,
             "NightScheduleEnabled=" + this.NightScheduleEnabled,
             "NightScheduleStartMinutes=" + this.NightScheduleStartMinutes,
             "NightScheduleEndMinutes=" + this.NightScheduleEndMinutes,
@@ -3149,6 +3247,7 @@ internal sealed class WidgetSettings
             "ResetSpeedBoardScaleOverridePercent=" + this.ResetSpeedBoardScaleOverridePercent,
             "SystemDayBoardScaleOverridePercent=" + this.SystemDayBoardScaleOverridePercent,
             "CaptionsBoardScaleOverridePercent=" + this.CaptionsBoardScaleOverridePercent,
+            "CalendarBoardScaleOverridePercent=" + this.CalendarBoardScaleOverridePercent,
             "PowerThermalIntegratedEnabled=" + this.PowerThermalIntegratedEnabled,
             "PowerThermalManualEnergySaverThresholdPercent=" + this.PowerThermalManualEnergySaverThresholdPercent,
             "NetworkMonitorAdapterId=" + this.NetworkMonitorAdapterId,
@@ -3209,6 +3308,15 @@ internal sealed class WidgetSettings
             "CaptionsBoardLeftDockEnabled=" + this.CaptionsBoardLeftDockEnabled,
             "CaptionsBoardLeftDockTabCenterY=" + this.CaptionsBoardLeftDockTabCenterY.ToString(CultureInfo.InvariantCulture),
             "CaptionsBoardAutoHideSeconds=" + this.CaptionsBoardAutoHideSeconds.ToString(CultureInfo.InvariantCulture),
+            "CalendarBoardLeftDockEnabled=" + this.CalendarBoardLeftDockEnabled,
+            "CalendarBoardLeftDockTabCenterY=" + this.CalendarBoardLeftDockTabCenterY.ToString(CultureInfo.InvariantCulture),
+            "CalendarBoardAutoHideSeconds=" + this.CalendarBoardAutoHideSeconds.ToString(CultureInfo.InvariantCulture),
+            "CalendarBoardViewMode=" + this.CalendarBoardViewMode,
+            "CalendarGoogleIcsEnabled=" + this.CalendarGoogleIcsEnabled,
+            "CalendarMicrosoftIcsEnabled=" + this.CalendarMicrosoftIcsEnabled,
+            "CalendarRefreshMinutes=" + this.CalendarRefreshMinutes.ToString(CultureInfo.InvariantCulture),
+            "CalendarInternalAgendaEnabled=" + this.CalendarInternalAgendaEnabled,
+            "CalendarWeekStartsMonday=" + this.CalendarWeekStartsMonday,
             "TranslatorKeepAliveEnabled=" + this.TranslatorKeepAliveEnabled,
             "CodexAppKeepAliveEnabled=" + this.CodexAppKeepAliveEnabled,
             "ClaudeAppKeepAliveEnabled=" + this.ClaudeAppKeepAliveEnabled,
@@ -3471,6 +3579,12 @@ internal sealed class WidgetSettings
             return;
         }
 
+        if (string.Equals(key, "CalendarBoardTransparencyOverridePercent", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out intValue))
+        {
+            settings.CalendarBoardTransparencyOverridePercent = intValue;
+            return;
+        }
+
         if (string.Equals(key, "CaptionsBoardTransparencyOverridePercent", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out intValue))
         {
             settings.CaptionsBoardTransparencyOverridePercent = intValue;
@@ -3580,6 +3694,12 @@ internal sealed class WidgetSettings
         if (string.Equals(key, "SystemDayBoardScaleOverridePercent", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out intValue))
         {
             settings.SystemDayBoardScaleOverridePercent = intValue;
+            return;
+        }
+
+        if (string.Equals(key, "CalendarBoardScaleOverridePercent", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out intValue))
+        {
+            settings.CalendarBoardScaleOverridePercent = intValue;
             return;
         }
 
@@ -3930,6 +4050,68 @@ internal sealed class WidgetSettings
         if (string.Equals(key, "CaptionsBoardAutoHideSeconds", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out intValue))
         {
             settings.CaptionsBoardAutoHideSeconds = intValue;
+            return;
+        }
+
+        if (string.Equals(key, "CalendarBoardLeftDockEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out boolValue))
+        {
+            settings.CalendarBoardLeftDockEnabled = boolValue;
+            return;
+        }
+
+        if (string.Equals(key, "CalendarBoardLeftDockTabCenterY", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out intValue))
+        {
+            settings.CalendarBoardLeftDockTabCenterY = intValue;
+            return;
+        }
+
+        if (string.Equals(key, "CalendarBoardAutoHideSeconds", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out intValue))
+        {
+            settings.CalendarBoardAutoHideSeconds = intValue;
+            return;
+        }
+
+        if (string.Equals(key, "CalendarBoardViewMode", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                settings.CalendarBoardViewMode = (CalendarBoardViewMode)Enum.Parse(typeof(CalendarBoardViewMode), value, true);
+            }
+            catch (ArgumentException)
+            {
+                settings.CalendarBoardViewMode = CalendarBoardViewMode.Timeline;
+            }
+
+            return;
+        }
+
+        if (string.Equals(key, "CalendarGoogleIcsEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out boolValue))
+        {
+            settings.CalendarGoogleIcsEnabled = boolValue;
+            return;
+        }
+
+        if (string.Equals(key, "CalendarMicrosoftIcsEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out boolValue))
+        {
+            settings.CalendarMicrosoftIcsEnabled = boolValue;
+            return;
+        }
+
+        if (string.Equals(key, "CalendarRefreshMinutes", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out intValue))
+        {
+            settings.CalendarRefreshMinutes = intValue;
+            return;
+        }
+
+        if (string.Equals(key, "CalendarInternalAgendaEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out boolValue))
+        {
+            settings.CalendarInternalAgendaEnabled = boolValue;
+            return;
+        }
+
+        if (string.Equals(key, "CalendarWeekStartsMonday", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out boolValue))
+        {
+            settings.CalendarWeekStartsMonday = boolValue;
             return;
         }
 
@@ -5538,6 +5720,7 @@ internal sealed class WidgetSettings
         RunResetSpeedBoardSettingsSelfTest();
         RunSystemDayBoardSettingsSelfTest();
         RunCaptionsBoardSettingsSelfTest();
+        RunCalendarBoardSettingsSelfTest();
         RunRightTileInteractionSchema93MigrationSelfTest();
         RunRetiredInteractionSettingsSchema95MigrationSelfTest();
         RunWindowTransparencyOverrideSelfTest();
@@ -6013,7 +6196,7 @@ internal sealed class WidgetSettings
         // Generic string-array sentinels are metric IDs and are invalid for the left dock (and
         // incomplete for the thirteen-tile column). Full legal permutations keep Clone/Save/Load testing
         // focused on persistence instead of intentionally triggering order repair.
-        settings.LeftDockButtonOrder = new string[] { "SystemDay", "ResetSpeed", "CodexIq", "Guard", "SpecBoard", "Network", "Captions", "Errors" };
+        settings.LeftDockButtonOrder = new string[] { "SystemDay", "ResetSpeed", "CodexIq", "Guard", "SpecBoard", "Network", "Captions", "Errors", "Calendar" };
         settings.RightTileButtonOrder = new string[]
         {
             "DeepSeekQuota", "ClaudeQuota", "CodexQuota", "Guard", "Power", "Npu",
@@ -6125,7 +6308,7 @@ internal sealed class WidgetSettings
         AssertLayout(
             ColumnButtonOrdersEqual(
                 repaired.LeftDockButtonOrder,
-                new string[] { "Guard", "Network", "SpecBoard", "CodexIq", "ResetSpeed", "SystemDay", "Captions", "Errors" }) &&
+                new string[] { "Guard", "Network", "SpecBoard", "CodexIq", "ResetSpeed", "SystemDay", "Captions", "Errors", "Calendar" }) &&
             ColumnButtonOrdersEqual(
                 repaired.RightTileButtonOrder,
                 new string[]
@@ -7208,7 +7391,7 @@ internal sealed class WidgetSettings
             defaults.ResetSpeedBoardAutoHideSeconds == DefaultResetSpeedBoardAutoHideSeconds &&
             defaults.ResetSpeedBoardTransparencyOverridePercent == MinWindowTransparencyOverridePercent &&
             defaults.ResetSpeedBoardScaleOverridePercent == MinWindowScaleOverridePercent &&
-            Array.IndexOf(defaults.LeftDockButtonOrder, "ResetSpeed") == defaults.LeftDockButtonOrder.Length - 4,
+            Array.IndexOf(defaults.LeftDockButtonOrder, "ResetSpeed") == defaults.LeftDockButtonOrder.Length - 5,
             "Reset / Speed board defaults should enable an independent sixth dock slot.");
 
         string root = Path.Combine(Path.GetTempPath(), "DesktopCodexAssistant-reset-speed-board-settings-" + Guid.NewGuid().ToString("N"));
@@ -7260,7 +7443,7 @@ internal sealed class WidgetSettings
             defaults.SystemDayBoardScaleOverridePercent == MinWindowScaleOverridePercent &&
             !defaults.SystemDayBoardSmoothingEnabled &&
             defaults.StartupIntroAnimationEnabled &&
-            Array.IndexOf(defaults.LeftDockButtonOrder, "SystemDay") == defaults.LeftDockButtonOrder.Length - 3,
+            Array.IndexOf(defaults.LeftDockButtonOrder, "SystemDay") == defaults.LeftDockButtonOrder.Length - 4,
             "System Day board defaults should enable an independent seventh dock slot with raw (unsmoothed) curves.");
 
         string root = Path.Combine(Path.GetTempPath(), "DesktopCodexAssistant-system-day-board-settings-" + Guid.NewGuid().ToString("N"));
@@ -7312,6 +7495,89 @@ internal sealed class WidgetSettings
         Console.WriteLine("System Day board settings: PASS fixed dock, independent overrides, smoothing toggle, save/load, migrate(v91->v92, v102->v103)");
     }
 
+    private static void RunCalendarBoardSettingsSelfTest()
+    {
+        WidgetSettings defaults = CreateDefaults();
+        AssertLayout(
+            defaults.CalendarBoardLeftDockEnabled &&
+            defaults.CalendarBoardLeftDockTabCenterY == AutoLeftDockTabCenterY &&
+            defaults.CalendarBoardAutoHideSeconds == DefaultCalendarBoardAutoHideSeconds &&
+            defaults.CalendarBoardViewMode == CalendarBoardViewMode.Timeline &&
+            !defaults.CalendarGoogleIcsEnabled &&
+            !defaults.CalendarMicrosoftIcsEnabled &&
+            defaults.CalendarRefreshMinutes == DefaultCalendarRefreshMinutes &&
+            defaults.CalendarInternalAgendaEnabled &&
+            defaults.CalendarWeekStartsMonday &&
+            defaults.CalendarBoardTransparencyOverridePercent == MinWindowTransparencyOverridePercent &&
+            defaults.CalendarBoardScaleOverridePercent == MinWindowScaleOverridePercent &&
+            Array.IndexOf(defaults.LeftDockButtonOrder, "Calendar") == defaults.LeftDockButtonOrder.Length - 1,
+            "Calendar board defaults should add a ninth dock slot with both account sources off.");
+
+        string root = Path.Combine(Path.GetTempPath(), "DesktopCodexAssistant-calendar-board-settings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string path = Path.Combine(root, "settings.ini");
+            defaults.CalendarBoardLeftDockEnabled = false;
+            defaults.CalendarBoardLeftDockTabCenterY = 512;
+            defaults.CalendarBoardAutoHideSeconds = 95;
+            defaults.CalendarBoardViewMode = CalendarBoardViewMode.Month;
+            defaults.CalendarGoogleIcsEnabled = true;
+            defaults.CalendarMicrosoftIcsEnabled = true;
+            defaults.CalendarRefreshMinutes = 45;
+            defaults.CalendarInternalAgendaEnabled = false;
+            defaults.CalendarWeekStartsMonday = false;
+            defaults.CalendarBoardTransparencyOverridePercent = 33;
+            defaults.CalendarBoardScaleOverridePercent = 155;
+            defaults.SaveToPath(path, true);
+
+            WidgetSettings loaded = LoadFromPath(path, false);
+            AssertLayout(
+                !loaded.CalendarBoardLeftDockEnabled &&
+                loaded.CalendarBoardLeftDockTabCenterY == 512 &&
+                loaded.CalendarBoardAutoHideSeconds == 95 &&
+                loaded.CalendarBoardViewMode == CalendarBoardViewMode.Month &&
+                loaded.CalendarGoogleIcsEnabled &&
+                loaded.CalendarMicrosoftIcsEnabled &&
+                loaded.CalendarRefreshMinutes == 45 &&
+                !loaded.CalendarInternalAgendaEnabled &&
+                !loaded.CalendarWeekStartsMonday &&
+                loaded.CalendarBoardTransparencyOverridePercent == 33 &&
+                loaded.CalendarBoardScaleOverridePercent == 155,
+                "Calendar board eleven-key save/load/clone roundtrip failed.");
+
+            WidgetSettings bounds = loaded.Clone();
+            bounds.CalendarRefreshMinutes = 1;
+            bounds.CalendarBoardAutoHideSeconds = 9000;
+            bounds.CalendarBoardLeftDockTabCenterY = -80;
+            bounds.CalendarBoardViewMode = (CalendarBoardViewMode)42;
+            bounds.Normalize();
+            AssertLayout(
+                bounds.CalendarRefreshMinutes == MinCalendarRefreshMinutes &&
+                bounds.CalendarBoardAutoHideSeconds == MaxCalendarBoardAutoHideSeconds &&
+                bounds.CalendarBoardLeftDockTabCenterY == AutoLeftDockTabCenterY &&
+                bounds.CalendarBoardViewMode == CalendarBoardViewMode.Timeline,
+                "Calendar board normalization bounds failed.");
+
+            File.WriteAllLines(path, new string[] { "Version=111" }, SharedEncoding.Utf8NoBom);
+            WidgetSettings migrated = LoadFromPath(path, false);
+            AssertLayout(
+                migrated.CalendarBoardLeftDockEnabled &&
+                !migrated.CalendarGoogleIcsEnabled &&
+                !migrated.CalendarMicrosoftIcsEnabled &&
+                migrated.CalendarRefreshMinutes == DefaultCalendarRefreshMinutes &&
+                Array.IndexOf(migrated.LeftDockButtonOrder, "Calendar") >= 0 &&
+                Array.IndexOf(migrated.LeftDockButtonOrder, "Errors") >= 0,
+                "Calendar board v111 to v112 migration must append the slot without arming a source.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+
+        Console.WriteLine("Calendar board settings: PASS defaults, eleven-key roundtrip, normalization bounds, migrate(v111->v112)");
+    }
+
     private static void RunCaptionsBoardSettingsSelfTest()
     {
         WidgetSettings defaults = CreateDefaults();
@@ -7321,7 +7587,7 @@ internal sealed class WidgetSettings
             defaults.CaptionsBoardAutoHideSeconds == DefaultCaptionsBoardAutoHideSeconds &&
             defaults.CaptionsBoardTransparencyOverridePercent == MinWindowTransparencyOverridePercent &&
             defaults.CaptionsBoardScaleOverridePercent == MinWindowScaleOverridePercent &&
-            Array.IndexOf(defaults.LeftDockButtonOrder, "Captions") == defaults.LeftDockButtonOrder.Length - 2,
+            Array.IndexOf(defaults.LeftDockButtonOrder, "Captions") == defaults.LeftDockButtonOrder.Length - 3,
             "Captions board defaults should enable an independent eighth dock slot.");
 
         string root = Path.Combine(Path.GetTempPath(), "DesktopCodexAssistant-captions-board-settings-" + Guid.NewGuid().ToString("N"));

@@ -58,6 +58,22 @@ internal sealed class CodexQuotaHistoryStore : IDisposable
         int resetCreditCount,
         DateTime nowUtc)
     {
+        Record(accountKey, fiveHourRemainingPercent, weeklyRemainingPercent, weeklyResetKnown,
+            weeklyResetLocal, resetCreditsKnown, resetCreditCount, false, DateTime.MinValue, nowUtc);
+    }
+
+    internal void Record(
+        string accountKey,
+        int fiveHourRemainingPercent,
+        int weeklyRemainingPercent,
+        bool weeklyResetKnown,
+        DateTime weeklyResetLocal,
+        bool resetCreditsKnown,
+        int resetCreditCount,
+        bool sourceUpdatedKnown,
+        DateTime sourceUpdatedUtc,
+        DateTime nowUtc)
+    {
         DateTime normalizedUtc = nowUtc.Kind == DateTimeKind.Utc ? nowUtc : nowUtc.ToUniversalTime();
         string normalizedAccount = NormalizeAccountKey(accountKey);
         CodexQuotaHistoryEntry next = new CodexQuotaHistoryEntry
@@ -70,6 +86,10 @@ internal sealed class CodexQuotaHistoryStore : IDisposable
             WeeklyResetLocal = weeklyResetKnown ? weeklyResetLocal : DateTime.MinValue,
             ResetCreditsKnown = resetCreditsKnown,
             ResetCreditCount = Math.Max(0, resetCreditCount),
+            SourceUpdatedKnown = sourceUpdatedKnown && sourceUpdatedUtc != DateTime.MinValue,
+            SourceUpdatedUtc = sourceUpdatedKnown
+                ? (sourceUpdatedUtc.Kind == DateTimeKind.Utc ? sourceUpdatedUtc : sourceUpdatedUtc.ToUniversalTime())
+                : DateTime.MinValue,
             ResetKind = string.Empty
         };
 
@@ -85,6 +105,19 @@ internal sealed class CodexQuotaHistoryStore : IDisposable
             CodexQuotaHistoryEntry previous = FindLastEntryForAccountLocked(normalizedAccount);
             if (previous != null)
             {
+                // Monotonic source order. Codex publishes the same quota through two sources at
+                // independent cadences, and a rollout reading routinely arrives after the newer
+                // provider reading it predates. Recorded in arrival order the two series interleave
+                // (observed: 51% and 20% alternating within the same second), and every upward step
+                // of that sawtooth used to be read as a reset. A reading older than what this account
+                // already recorded describes the past and is dropped, whatever source it came from.
+                if (next.SourceUpdatedKnown &&
+                    previous.SourceUpdatedKnown &&
+                    next.SourceUpdatedUtc < previous.SourceUpdatedUtc)
+                {
+                    return;
+                }
+
                 int weeklyIncrease = next.WeeklyRemainingPercent - previous.WeeklyRemainingPercent;
                 // Positive evidence only. There is no "everything else is a hard reset" fallback any
                 // more: a hard reset is something the provider announces, so it is read from the
@@ -320,6 +353,8 @@ internal sealed class CodexQuotaHistoryStore : IDisposable
             { "timestamp_local", entry.TimestampUtc.ToLocalTime().ToString("o", CultureInfo.InvariantCulture) },
             { "timezone", NetworkCheckHistoryLogger.GetTimezoneOffsetString() },
             { "account_key", NormalizeAccountKey(entry.AccountKey) },
+            { "source_updated_known", entry.SourceUpdatedKnown },
+            { "source_updated_utc", entry.SourceUpdatedKnown ? entry.SourceUpdatedUtc.ToString("o", CultureInfo.InvariantCulture) : null },
             { "five_hour_remaining_percent", entry.FiveHourRemainingPercent },
             { "weekly_remaining_percent", entry.WeeklyRemainingPercent },
             { "weekly_reset_known", entry.WeeklyResetKnown },
@@ -353,6 +388,8 @@ internal sealed class CodexQuotaHistoryStore : IDisposable
                     data.ContainsKey("account_key")
                         ? Convert.ToString(data["account_key"], CultureInfo.InvariantCulture)
                         : null),
+                SourceUpdatedKnown = ReadBool(data, "source_updated_known"),
+                SourceUpdatedUtc = ReadSourceUpdatedUtc(data),
                 FiveHourRemainingPercent = ClampPercent(ReadInt(data, "five_hour_remaining_percent", 100)),
                 WeeklyRemainingPercent = ClampPercent(ReadInt(data, "weekly_remaining_percent", 100)),
                 WeeklyResetKnown = resetKnown && resetLocal != DateTime.MinValue,
@@ -364,6 +401,24 @@ internal sealed class CodexQuotaHistoryStore : IDisposable
             return true;
         }
         catch { return false; }
+    }
+
+    private static DateTime ReadSourceUpdatedUtc(Dictionary<string, object> data)
+    {
+        try
+        {
+            if (!data.ContainsKey("source_updated_utc")) return DateTime.MinValue;
+            string text = Convert.ToString(data["source_updated_utc"], CultureInfo.InvariantCulture);
+            DateTime parsed;
+            if (string.IsNullOrWhiteSpace(text) ||
+                !DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out parsed))
+            {
+                return DateTime.MinValue;
+            }
+
+            return parsed.Kind == DateTimeKind.Utc ? parsed : parsed.ToUniversalTime();
+        }
+        catch { return DateTime.MinValue; }
     }
 
     private static int ReadInt(Dictionary<string, object> data, string key, int fallback)
@@ -422,6 +477,40 @@ internal sealed class CodexQuotaHistoryStore : IDisposable
                     throw new InvalidOperationException("Codex seven-day history unknown-account bucket self-test failed.");
                 }
             }
+            // Out-of-order source readings. Replays the observed 2026-09-14 09:50 sequence: a rollout
+            // reading whose SOURCE time lags the provider's arrives after it. Recorded in arrival
+            // order the two series interleave and every upward step reads as a reset.
+            using (CodexQuotaHistoryStore ooo = new CodexQuotaHistoryStore(Path.Combine(root, "ooo.jsonl")))
+            {
+                DateTime t0 = now.AddHours(-3.0);
+                DateTime anchorFuture = t0.ToLocalTime().AddDays(5.0);
+                // Provider at T, then a rollout reading produced 20 minutes EARLIER arriving later.
+                ooo.Record("acct", 100, 20, true, anchorFuture, true, 2, true, t0, t0);
+                ooo.Record("acct", 100, 51, true, anchorFuture, true, 2, true, t0.AddMinutes(-20.0), t0.AddSeconds(12.0));
+                CodexQuotaHistorySnapshot snap = ooo.GetSnapshot(now, "acct");
+                if (snap.Entries.Count != 1 || snap.Entries[0].WeeklyRemainingPercent != 20)
+                {
+                    throw new InvalidOperationException(
+                        "A reading whose source time predates the last recorded one must be dropped; kept " +
+                        snap.Entries.Count.ToString(CultureInfo.InvariantCulture) + " rows.");
+                }
+
+                // A genuinely newer reading from either source still lands.
+                ooo.Record("acct", 100, 19, true, anchorFuture, true, 2, true, t0.AddMinutes(30.0), t0.AddMinutes(30.0));
+                if (ooo.GetSnapshot(now, "acct").Entries.Count != 2)
+                {
+                    throw new InvalidOperationException("A newer source reading must still be recorded.");
+                }
+
+                // Unknown source time must not block recording: older builds and any source that
+                // cannot date its reading would otherwise stop writing history entirely.
+                ooo.Record("acct", 100, 15, true, anchorFuture, true, 2, false, DateTime.MinValue, t0.AddMinutes(60.0));
+                if (ooo.GetSnapshot(now, "acct").Entries.Count != 3)
+                {
+                    throw new InvalidOperationException("An undated reading must still be recorded.");
+                }
+            }
+
             // Reset classification. Every case below is taken from the live history file, where the
             // old "anything unexplained is a hard reset" fallback produced 12 events the user never
             // experienced.
@@ -537,6 +626,12 @@ internal sealed class CodexQuotaHistoryEntry
     // Owning Codex account. Historical lines written before account awareness carry no key and stay
     // in the "unknown" bucket rather than being attributed to whichever account is active now.
     public string AccountKey { get; set; }
+
+    // When the SOURCE produced this reading, not when it was written. The two Codex sources publish
+    // at independent cadences and a rollout reading can arrive minutes after the provider reading it
+    // predates, so arrival order is not source order. Kept per row to enforce monotonic ordering.
+    public bool SourceUpdatedKnown { get; set; }
+    public DateTime SourceUpdatedUtc { get; set; }
     public int FiveHourRemainingPercent { get; set; }
     public int WeeklyRemainingPercent { get; set; }
     public bool WeeklyResetKnown { get; set; }

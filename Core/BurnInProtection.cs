@@ -41,6 +41,8 @@ internal static class BurnInProtection
     public const int SystemDayBoardDockTabSalt = 103;
     public const int CaptionsBoardSalt = 107;
     public const int CaptionsBoardDockTabSalt = 109;
+    public const int CalendarBoardSalt = 137;
+    public const int CalendarBoardDockTabSalt = 139;
     // 统一间距模式专用：两条边缘列共用这一个盐。
     public const int UnifiedEdgeColumnSalt = 113;
 

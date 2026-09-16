@@ -1,6 +1,6 @@
 # 组件刷新规则
 
-适用版本：2.0.1.02
+适用版本：2.0.1.08
 
 本文是全项目刷新间隔、timer 所有权、手动刷新、网络事件、单飞、冷却和暂停恢复策略的唯一事实源。
 
@@ -332,3 +332,18 @@ WMI 枚举设置 3 秒超时，总端口探测预算 12 秒，最多 4 个进程
 | 元数据 | 有效后台批次完成后原子替换状态文件；构造窗口、构造 owner、绘制和 `GetSnapshot` 均不读写文件。 |
 
 数据契约与持久化白名单见 `Docs/ErrorsBoard-Architecture.md`。
+
+## 日历订阅刷新
+
+`WidgetForm` 持有 `CalendarAgendaCollector`，在既有 PDH tick 调用 `Tick`。只有日历 board 展开时才推进下表 deadline；tab 可见本身不启用采集。设置持久隐藏、收起、全屏抑制、显示挂起和退出会撤销可见许可。
+
+| 路径 | 调度与边界 |
+|---|---|
+| ICS 拉取 | `CalendarRefreshMinutes`，默认 15 分钟、范围 5–240 分钟；两条订阅共用一个单飞槽，后台线程执行。单次响应上限 2 MiB、硬截止 15 秒、最多 5 次重定向。 |
+| 手动刷新 | 仅展开时接收，10 秒冷却；只清零 owner 的下次拉取时刻与退避计数，I/O 等既有 tick 排队。 |
+| 设置改变 | 两个启用开关或刷新间隔改变时推进 generation、立即清除被关闭来源的缓存事件，下一次 tick 重新拉取。 |
+| 失败与暂停 | 每条订阅各自保留可读不可用原因；连续失败按 `间隔 × 2^次数` 退避，上限 60 分钟。hide/settings/suspend 用 generation 拒绝迟到发布，UI 不等 worker。 |
+| 可见快照 | board 复用 500ms maintenance tick，最多每秒读一次克隆快照；签名不变且分钟未跳就不重绘，隐藏时停止 timer。 |
+| 内部日程 | 投影时由纯函数从 `WidgetSettings`、`ResetSpeedBoardSnapshot` 与 `PeekGuardRuntime()` 派生，不新增采样或定时器。 |
+
+数据契约、ICS 解析范围与凭据/隐私边界见 `Docs/CalendarBoard-Architecture.md`。
