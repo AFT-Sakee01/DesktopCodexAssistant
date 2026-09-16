@@ -695,7 +695,7 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
             throw new InvalidOperationException("Left-dock board accent borders must stay as a clipped-safe 3px inner stroke.");
         }
 
-        Console.WriteLine("Edge dock tab: PASS 5x30 trapezoid arrow eight-role accents burn-in-gray-hover level2-inverted-arrow board-border-3px auto-slots-8 shared-pixel-shift");
+        Console.WriteLine("Edge dock tab: PASS 5x30 trapezoid arrow nine-role accents burn-in-gray-hover level2-inverted-arrow board-border-3px auto-slots-9 shared-pixel-shift");
     }
 
     internal static void RunDisplayLifecycleSelfTest()

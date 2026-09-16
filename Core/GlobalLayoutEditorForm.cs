@@ -904,7 +904,7 @@ internal sealed class GlobalLayoutEditorForm : Form
             throw new InvalidOperationException("Global layout editor manual left-tab coordinate self-test failed.");
         }
 
-        Console.WriteLine("Global layout editor surface policy: PASS structural filtering, 13 tiles, seven tabs, and group drag");
+        Console.WriteLine("Global layout editor surface policy: PASS structural filtering, 13 tiles, nine tabs, and group drag");
     }
 
     private static bool HaveSameSurfaceIds(List<string> a, List<string> b)
