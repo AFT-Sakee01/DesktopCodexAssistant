@@ -57,7 +57,13 @@ internal sealed class TranslatorCaptionReader
             snapshot=new TranslatorCaptionSnapshot{TranslatorRunning=remote.running,CaptionElementsResolved=remote.resolved,
                 OriginalCaption=remote.dca_output&&!remote.display_hidden?(remote.original??""):"",TranslatedCaption=remote.dca_output&&!remote.display_hidden?(remote.translated??""):"",
                 SettledTranslations=remote.dca_output&&!remote.display_hidden?(string[])(remote.settled??new string[0]).Clone():new string[0],
-                Compressing=remote.context_compressing,UpdatedUtc=DateTime.UtcNow};
+                Compressing=remote.context_compressing,
+                // Computed from the remote values, never from the blanked local ones: idle hide
+                // empties the text above without the translator having lost anything, and a strip
+                // that treated that as "nothing translated yet" would pop back up mid-silence
+                // announcing that it is listening.
+                Starting=remote.running&&remote.dca_output&&!remote.display_hidden&&string.IsNullOrEmpty(remote.translated),
+                StatusText=remote.status??"",DiagnosticCode=remote.diagnostic_code??"",UpdatedUtc=DateTime.UtcNow};
         }
     }
     internal static void RunBridgeSelfTest()

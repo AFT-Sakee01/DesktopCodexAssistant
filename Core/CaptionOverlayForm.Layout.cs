@@ -157,8 +157,22 @@ internal sealed partial class CaptionOverlayForm
         {
             y += S(3);
         }
-        DrawCaptionLine(g, this.snapshot.TranslatedCaption, liveFont, new Rectangle(padX, y, textWidth, liveLine),
-            ResolveUnsettledColor(DesignTokens.Colors.TextStrong), 255);
+
+        // Before the first translation the live slot carries the translator's own progress line
+        // instead of standing empty. Same slot, same height: when the first caption arrives it
+        // simply replaces the text, and nothing on the strip moves.
+        bool showingProgress = this.snapshot.Starting && string.IsNullOrEmpty(this.snapshot.TranslatedCaption);
+        if (showingProgress)
+        {
+            DrawCaptionLine(g, ResolveStartupText(), liveFont, new Rectangle(padX, y, textWidth, liveLine),
+                ResolveStartupColor(), 235);
+        }
+        else
+        {
+            DrawCaptionLine(g, this.snapshot.TranslatedCaption, liveFont, new Rectangle(padX, y, textWidth, liveLine),
+                ResolveUnsettledColor(DesignTokens.Colors.TextStrong), 255);
+        }
+
         y += liveLine;
 
         if (this.CurrentSettings != null && this.CurrentSettings.CaptionOverlayShowOriginal)
@@ -292,6 +306,41 @@ internal sealed partial class CaptionOverlayForm
         }
     }
 
+    // The startup line is the only reason an empty strip may be on screen, so the boundaries of that
+    // exception are what this checks: it shows while the translator is starting, it disappears the
+    // moment a translation exists, and a silence that hid the strip must not bring it back.
+    private static void VerifyStartupProgressVisibility()
+    {
+        WidgetSettings settings = WidgetSettings.CreateDefaults();
+        settings.Normalize();
+        using (CaptionOverlayForm form = new CaptionOverlayForm(settings))
+        {
+            form.snapshot = new TranslatorCaptionSnapshot
+            {
+                TranslatorRunning = true,
+                Starting = true,
+                StatusText = "正在准备字幕与 GenieX…",
+                DiagnosticCode = "standby",
+            };
+            AssertSelfTest(form.ShouldBeVisible(), "a starting translator must show the strip before the first caption");
+            AssertSelfTest(form.ResolveStartupText() == "正在准备字幕与 GenieX…", "the strip must show the translator's own status line verbatim");
+
+            form.snapshot.StatusText = string.Empty;
+            AssertSelfTest(form.ResolveStartupText().Length > 0, "a translator too old to send a status still needs a line to show");
+
+            form.snapshot.DiagnosticCode = "capture_stopped";
+            AssertSelfTest(form.ResolveStartupColor() == DesignTokens.Colors.Warning, "a missing dependency must not read like ordinary waiting");
+
+            // Idle hide blanks the text but is not a startup: the reader reports Starting=false, and
+            // the strip has to go away rather than reappear announcing itself.
+            form.snapshot = new TranslatorCaptionSnapshot { TranslatorRunning = true, Starting = false };
+            AssertSelfTest(!form.ShouldBeVisible(), "a hidden-by-silence strip must stay hidden");
+
+            form.snapshot = new TranslatorCaptionSnapshot { TranslatorRunning = true, Starting = true, TranslatedCaption = "第一句译文。" };
+            AssertSelfTest(form.ShouldBeVisible(), "a translated caption keeps the strip up");
+        }
+    }
+
     // Entering edit mode is the one path that shows the strip before the translator has said
     // anything, and the rectangle it lands on is the rectangle 完成 saves. It therefore has to be a
     // real band across the work area, never the placeholder size WinForms gives an unshown form --
@@ -344,6 +393,31 @@ internal sealed partial class CaptionOverlayForm
         }
     }
 
+    // The translator's own status line, which already reads as a sequence: preparing the caption
+    // host and the model, waiting for Windows' captions, waiting for speech. It is shown verbatim
+    // rather than reworded here, so the strip and the board's diagnostics never disagree about what
+    // is happening; only the fallback exists, for a translator too old to send one.
+    private string ResolveStartupText()
+    {
+        string status = (this.snapshot.StatusText ?? string.Empty).Trim();
+        return status.Length > 0 ? status : "正在启动翻译…";
+    }
+
+    // A missing dependency is not the same as waiting, and the strip is often the only thing the
+    // user is looking at: the two states that need action are warned, the rest stay quiet.
+    private Color ResolveStartupColor()
+    {
+        string code = this.snapshot.DiagnosticCode ?? string.Empty;
+        if (string.Equals(code, "capture_stopped", StringComparison.Ordinal) ||
+            string.Equals(code, "capture_unresolved", StringComparison.Ordinal) ||
+            string.Equals(code, "translation_failed", StringComparison.Ordinal))
+        {
+            return DesignTokens.Colors.Warning;
+        }
+
+        return DesignTokens.Colors.TextMuted;
+    }
+
     // The in-progress line is tinted the same way the translator tints it in its own overlay
     // (OverlayWindow.UpdateTranslationColor): push each channel toward the opposite luminance by
     // 30/40/30 percent. Weighting green hardest is what turns near-white into the mauve that reads as
@@ -389,6 +463,7 @@ internal sealed partial class CaptionOverlayForm
     internal static void RunSelfTest()
     {
         VerifyEditModeEntryPlacesTheStrip();
+        VerifyStartupProgressVisibility();
 
         WidgetSettings settings = WidgetSettings.CreateDefaults();
         settings.Normalize();
@@ -618,6 +693,26 @@ internal sealed partial class CaptionOverlayForm
             "So the first thing you want to do is grab the health potion.",
             "所以你要做的第一件事是拿到恢复药水。",
             new string[] { "我们先把这段讲完。" }));
+
+        // Starting up: the strip is on screen before a single caption exists, so this sample is the
+        // only way to see what the user sees in the seconds after pressing 开始.
+        TranslatorCaptionSnapshot starting = new TranslatorCaptionSnapshot
+        {
+            TranslatorRunning = true,
+            Starting = true,
+            StatusText = "正在准备字幕与 GenieX…",
+            DiagnosticCode = "standby",
+        };
+        RenderSnapshot(outputDir, "caption-overlay-starting.png", settings, starting);
+
+        TranslatorCaptionSnapshot waitingCaptions = new TranslatorCaptionSnapshot
+        {
+            TranslatorRunning = true,
+            Starting = true,
+            StatusText = "等待 Windows 实时字幕",
+            DiagnosticCode = "capture_stopped",
+        };
+        RenderSnapshot(outputDir, "caption-overlay-starting-blocked.png", settings, waitingCaptions);
 
         // Summarizing: the two lit edges have to read as a hint at a glance and must not compete
         // with the text, which is the whole reason this state gets its own sample.

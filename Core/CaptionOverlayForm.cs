@@ -303,7 +303,12 @@ internal sealed partial class CaptionOverlayForm : LayeredWidgetFormBase
 
         // Nothing to say, nothing on screen. An empty strip parked over the video is worse than no
         // strip at all, and the translator legitimately goes quiet between sentences.
-        return this.snapshot.TranslatorRunning && this.snapshot.HasText();
+        //
+        // Starting is the one exception, and it is bounded: it holds only from 开始 until the first
+        // translation lands, because the reader derives it from the translator's own untranslated
+        // state rather than from this strip being blank. Idle hide therefore still hides the strip
+        // completely, instead of bouncing it back with a progress line during a long silence.
+        return this.snapshot.TranslatorRunning && (this.snapshot.HasText() || this.snapshot.Starting);
     }
 
     private Rectangle ResolveWorkArea()
