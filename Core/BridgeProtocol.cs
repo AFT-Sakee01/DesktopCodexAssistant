@@ -70,6 +70,9 @@ internal sealed class BridgeSnapshot
     public bool context_compressing { get; set; }
     // stream / sentence / clause -- the translator's three-way translation-timing choice.
     public string sentence_mode { get; set; }
+    // Additive, so an older translator simply leaves them null/false and the board shows Windows.
+    public string caption_source { get; set; }
+    public bool caption_source_installed { get; set; }
     public int context_compressed_batches { get; set; }
     public string context_format { get; set; }
     public bool context_usage_known { get; set; }

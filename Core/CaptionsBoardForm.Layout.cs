@@ -266,7 +266,7 @@ internal sealed partial class CaptionsBoardForm
         Font glyphFont,
         bool recordHitTargets)
     {
-        const int RowCount = 10;
+        const int RowCount = 11;
         bool busy = this.operationRunning;
         BridgeSnapshot bridge = CaptionBridgeClient.Cached();
         int gap = S(6);
@@ -286,7 +286,21 @@ internal sealed partial class CaptionsBoardForm
             bridge == null ? null : bridge.sentence_mode,
             CaptionsHitAction.SentenceModeSet, bodyFont, busy || bridge == null, recordHitTargets);
 
-        // 2 · context: the two settings that decide how much history each request carries, plus the
+        // 2 · which recognizer feeds the strip. Next to timing because both decide how a caption is
+        // made rather than how it looks. Whisper is only offered once its model is actually
+        // installed -- the translator refuses the command otherwise, and a segment that reports a
+        // source the pipeline is not using would be worse than no segment.
+        Rectangle sourceRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
+        y += rowPitch;
+        int sx = DrawRowLabel(g, sourceRow, "来源", labelWidth, labelFont);
+        bool asrReady = bridge != null && bridge.caption_source_installed;
+        DrawOptionSegments(
+            g, sx, sourceRow,
+            new[] { "Windows", "本机识别" }, new[] { "windows", "whisper" },
+            bridge == null ? null : (bridge.caption_source ?? "windows"),
+            CaptionsHitAction.CaptionSourceSet, bodyFont, busy || bridge == null || !asrReady, recordHitTargets);
+
+        // 3 · context: the two settings that decide how much history each request carries, plus the
         // rolling-summary switch that decides what happens once that history stops fitting.
         Rectangle contextRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
         y += rowPitch;

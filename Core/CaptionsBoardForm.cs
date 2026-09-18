@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -778,6 +778,9 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
                 RunBridgeOperation(action, "output_mode", payload);
                 break;
 
+            case CaptionsHitAction.CaptionSourceSet:
+                RunBridgeOperation(action, "caption_source", payload);
+                break;
             case CaptionsHitAction.SentenceModeSet:
                 RunBridgeOperation(action, "sentence_mode", payload);
                 break;
@@ -1092,6 +1095,7 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
         // same way ModelSet and CaptionLanguageSet already do.
         OutputModeSet,
         SentenceModeSet,
+        CaptionSourceSet,
         ContextFormatSet,
         ContextCompressionToggle,
         RecentSentencesMinus,
