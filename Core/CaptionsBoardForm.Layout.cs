@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -282,7 +282,7 @@ internal sealed partial class CaptionsBoardForm
         int tx = DrawRowLabel(g, timingRow, "时机", labelWidth, labelFont);
         DrawOptionSegments(
             g, tx, timingRow,
-            new[] { "实时", "整句", "短句" }, new[] { "stream", "sentence", "clause" },
+            new[] { "实时", "整句", "短句", "预译" }, new[] { "stream", "sentence", "clause", "prewarm" },
             bridge == null ? null : bridge.sentence_mode,
             CaptionsHitAction.SentenceModeSet, bodyFont, busy || bridge == null, recordHitTargets);
 
