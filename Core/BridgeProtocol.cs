@@ -64,6 +64,10 @@ internal sealed class BridgeSnapshot
     public bool context_summary_ready { get; set; }
     public bool context_summary_used { get; set; }
     public string context_compression_state { get; set; }
+    // True only while a summary request is in flight. The state string above is prose for the
+    // board; this is what the caption strip draws its summarizing hint from, so rewording that
+    // string cannot silently turn the hint off.
+    public bool context_compressing { get; set; }
     public int context_compressed_batches { get; set; }
     public string context_format { get; set; }
     public bool context_usage_known { get; set; }

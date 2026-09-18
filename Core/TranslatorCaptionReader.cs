@@ -56,7 +56,8 @@ internal sealed class TranslatorCaptionReader
             }
             snapshot=new TranslatorCaptionSnapshot{TranslatorRunning=remote.running,CaptionElementsResolved=remote.resolved,
                 OriginalCaption=remote.dca_output&&!remote.display_hidden?(remote.original??""):"",TranslatedCaption=remote.dca_output&&!remote.display_hidden?(remote.translated??""):"",
-                SettledTranslations=remote.dca_output&&!remote.display_hidden?(string[])(remote.settled??new string[0]).Clone():new string[0],UpdatedUtc=DateTime.UtcNow};
+                SettledTranslations=remote.dca_output&&!remote.display_hidden?(string[])(remote.settled??new string[0]).Clone():new string[0],
+                Compressing=remote.context_compressing,UpdatedUtc=DateTime.UtcNow};
         }
     }
     internal static void RunBridgeSelfTest()

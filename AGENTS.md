@@ -2,7 +2,7 @@
 
 Inherit `C:\Users\GengH\.codex\AGENTS.md`; keep only project constraints here. Documentation rules and owner map: `Docs/AGENTS.md`.
 
-Current version: `2.0.1.09`
+Current version: `2.0.1.10`
 
 ## Workflow
 

@@ -22,6 +22,11 @@ internal sealed class TranslatorCaptionSnapshot
     // the speaker has moved on.
     internal string[] SettledTranslations { get; set; }
 
+    // The translator is folding older captions into a summary right now. Drawn as a hint on the
+    // strip because that work shares the one local model with translation: a caption that is slow
+    // to appear while this is lit is explained rather than mysterious.
+    internal bool Compressing { get; set; }
+
     internal DateTime UpdatedUtc { get; set; }
 
     internal TranslatorCaptionSnapshot()
@@ -46,6 +51,7 @@ internal sealed class TranslatorCaptionSnapshot
             OriginalCaption = this.OriginalCaption ?? string.Empty,
             TranslatedCaption = this.TranslatedCaption ?? string.Empty,
             SettledTranslations = (string[])(this.SettledTranslations ?? new string[0]).Clone(),
+            Compressing = this.Compressing,
             UpdatedUtc = this.UpdatedUtc,
         };
     }
@@ -56,7 +62,8 @@ internal sealed class TranslatorCaptionSnapshot
     internal string BuildRenderSignature()
     {
         return (this.TranslatorRunning ? "1" : "0") +
-            (this.CaptionElementsResolved ? "1" : "0") + "|" +
+            (this.CaptionElementsResolved ? "1" : "0") +
+            (this.Compressing ? "1" : "0") + "|" +
             string.Join("\u0001", this.SettledTranslations ?? new string[0]) + "|" +
             (this.TranslatedCaption ?? string.Empty) + "|" +
             (this.OriginalCaption ?? string.Empty);

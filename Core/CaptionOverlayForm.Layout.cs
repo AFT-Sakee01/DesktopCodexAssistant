@@ -170,10 +170,82 @@ internal sealed partial class CaptionOverlayForm
                 new Rectangle(padX, y, textWidth, originalLine), DesignTokens.Colors.TextMuted, 150);
         }
 
+        if (this.snapshot.Compressing)
+        {
+            DrawCompressionGlow(g, width);
+        }
+
         if (this.editMode)
         {
             DrawEditChrome(g, width);
         }
+    }
+
+    // Two lit edges while the translator is folding older captions into a summary. That work shares
+    // the one local model with translation, so a caption can arrive late while it runs; the strip
+    // says so instead of just being slow.
+    //
+    // It rides the strip's own top and bottom edges rather than boxing the text: the strip spans the
+    // whole screen over arbitrary video, and a frame would read as a UI panel dropped onto the
+    // picture. Each edge is a hard core line plus a halo fading away from it, and both fade out
+    // horizontally on the same 12%/88% stops the scrim uses, so the lit part sits under the text and
+    // nothing reaches the screen edges.
+    //
+    // Deliberately not animated: this window repaints only when its render signature changes, and a
+    // pulse would mean repainting a full-width layered window continuously for the seconds a summary
+    // takes. A steady line carries the same information for one repaint at each end of the state.
+    private void DrawCompressionGlow(Graphics g, int width)
+    {
+        int height = Math.Max(1, this.Height);
+        int core = Math.Max(1, S(2));
+        int halo = Math.Max(core + 1, S(8));
+        Color accent = DesignTokens.Colors.CaptionsAccent;
+
+        DrawGlowEdge(g, width, 0, core, halo, accent, true);
+        DrawGlowEdge(g, width, height - core, core, halo, accent, false);
+    }
+
+    private void DrawGlowEdge(Graphics g, int width, int coreTop, int core, int halo, Color accent, bool haloBelow)
+    {
+        using (Brush coreBrush = CreateEdgeFadeBrush(width, DesignTokens.WithAlpha(accent, 0), DesignTokens.WithAlpha(accent, 235)))
+        {
+            g.FillRectangle(coreBrush, 0, Math.Max(0, coreTop), Math.Max(1, width), core);
+        }
+
+        // The halo is drawn as single-pixel strips stepping away from the core rather than one
+        // vertical gradient: every strip needs the same horizontal fade as the core, and a vertical
+        // gradient brush cannot carry both. A handful of thin fills is cheaper than the alternative
+        // of a path gradient, and this only runs while a summary is in flight.
+        for (int step = 0; step < halo; step++)
+        {
+            int alpha = (int)Math.Round(72.0 * (1.0 - (step + 1) / (double)halo));
+            if (alpha <= 0)
+            {
+                continue;
+            }
+
+            int y = haloBelow ? coreTop + core + step : coreTop - 1 - step;
+            if (y < 0 || y >= this.Height)
+            {
+                continue;
+            }
+
+            using (Brush strip = CreateEdgeFadeBrush(width, DesignTokens.WithAlpha(accent, 0), DesignTokens.WithAlpha(accent, alpha)))
+            {
+                g.FillRectangle(strip, 0, y, Math.Max(1, width), 1);
+            }
+        }
+    }
+
+    private static Brush CreateEdgeFadeBrush(int width, Color edge, Color middle)
+    {
+        LinearGradientBrush brush = new LinearGradientBrush(
+            new Rectangle(0, 0, Math.Max(1, width), 1), edge, edge, LinearGradientMode.Horizontal);
+        ColorBlend blend = new ColorBlend(4);
+        blend.Colors = new Color[] { edge, middle, middle, edge };
+        blend.Positions = new float[] { 0.0f, 0.12f, 0.88f, 1.0f };
+        brush.InterpolationColors = blend;
+        return brush;
     }
 
     // Edit mode has to look unmistakably different from the normal strip, because in this state the
@@ -516,6 +588,20 @@ internal sealed partial class CaptionOverlayForm
             "So the first thing you want to do is grab the health potion.",
             "所以你要做的第一件事是拿到恢复药水。",
             new string[] { "我们先把这段讲完。" }));
+
+        // Summarizing: the two lit edges have to read as a hint at a glance and must not compete
+        // with the text, which is the whole reason this state gets its own sample.
+        TranslatorCaptionSnapshot compressing = CreateFixtureSnapshot(
+            "and that is why the handshake matters here.",
+            "所以握手过程在这里才重要。",
+            new string[]
+            {
+                "这些都是传输层协议，负责数据在机器之间的移动。",
+                "你首先会收到一个未授权的响应，因为你没有提供凭证。",
+                "于是我们提示用户或服务在访问前提供凭证。",
+            });
+        compressing.Compressing = true;
+        RenderSnapshot(outputDir, "caption-overlay-compressing.png", settings, compressing);
 
         // The shipped default: one settled line above the sentence being spoken.
         WidgetSettings defaults = WidgetSettings.CreateDefaults();
