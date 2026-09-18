@@ -71,6 +71,8 @@ internal sealed class BridgeSnapshot
     // stream / sentence / clause -- the translator's three-way translation-timing choice.
     public string sentence_mode { get; set; }
     // Additive, so an older translator simply leaves them null/false and the board shows Windows.
+    // Recognized but not yet translated; empty once its translation is on screen.
+    public string pending_source { get; set; }
     public string caption_source { get; set; }
     public bool caption_source_installed { get; set; }
     public int context_compressed_batches { get; set; }

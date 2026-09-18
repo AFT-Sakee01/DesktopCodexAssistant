@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -180,8 +180,15 @@ internal sealed partial class CaptionOverlayForm
             Font originalFont = ResolveOriginalFont();
             int originalLine = MeasureLineHeight(g, originalFont);
             y += S(2);
-            DrawCaptionLine(g, this.snapshot.OriginalCaption, originalFont,
-                new Rectangle(padX, y, textWidth, originalLine), DesignTokens.Colors.TextMuted, 150);
+            // What is being said now, if that is ahead of what is being read. The accent colour is
+            // the difference between "this line has not been translated yet" and "this is the source
+            // of the translation above it" -- without it the two are indistinguishable and the strip
+            // looks like it is showing a stale original.
+            bool awaiting = !string.IsNullOrEmpty(this.snapshot.PendingSource);
+            string source = awaiting ? this.snapshot.PendingSource : this.snapshot.OriginalCaption;
+            DrawCaptionLine(g, source, originalFont,
+                new Rectangle(padX, y, textWidth, originalLine),
+                awaiting ? DesignTokens.Colors.Accent : DesignTokens.Colors.TextMuted, awaiting ? 200 : 150);
         }
 
         if (this.snapshot.Compressing)
@@ -309,6 +316,34 @@ internal sealed partial class CaptionOverlayForm
     // The startup line is the only reason an empty strip may be on screen, so the boundaries of that
     // exception are what this checks: it shows while the translator is starting, it disappears the
     // moment a translation exists, and a silence that hid the strip must not bring it back.
+    // Two properties that would break silently. The strip has to appear for speech that has been
+    // recognized but not yet translated -- otherwise the whole point of showing it is lost, because
+    // the strip stays hidden until the translation lands. And the render signature has to move with
+    // it, or the layered window keeps the previous frame and the line never updates.
+    private static void VerifyPendingSourceReachesTheStrip()
+    {
+        TranslatorCaptionSnapshot only = new TranslatorCaptionSnapshot
+        {
+            TranslatorRunning = true,
+            CaptionElementsResolved = true,
+            PendingSource = "まだ翻訳されていない文",
+            UpdatedUtc = DateTime.UtcNow,
+        };
+        AssertSelfTest(
+            only.HasText(),
+            "recognized-but-untranslated speech must make the strip visible on its own");
+
+        TranslatorCaptionSnapshot before = CreateFixtureSnapshot("source", "译文", new string[0]);
+        TranslatorCaptionSnapshot after = before.Clone();
+        after.PendingSource = "次の文";
+        AssertSelfTest(
+            before.BuildRenderSignature() != after.BuildRenderSignature(),
+            "a new pending source must change the render signature or the strip never repaints");
+        AssertSelfTest(
+            after.Clone().PendingSource == "次の文",
+            "the pending source must survive the clone the UI actually draws from");
+    }
+
     private static void VerifyStartupProgressVisibility()
     {
         WidgetSettings settings = WidgetSettings.CreateDefaults();
@@ -464,6 +499,7 @@ internal sealed partial class CaptionOverlayForm
     {
         VerifyEditModeEntryPlacesTheStrip();
         VerifyStartupProgressVisibility();
+        VerifyPendingSourceReachesTheStrip();
 
         WidgetSettings settings = WidgetSettings.CreateDefaults();
         settings.Normalize();
@@ -727,6 +763,15 @@ internal sealed partial class CaptionOverlayForm
             });
         compressing.Compressing = true;
         RenderSnapshot(outputDir, "caption-overlay-compressing.png", settings, compressing);
+
+        // Recognized but not yet translated: the source line runs ahead of the translation below it,
+        // in the accent colour, so the two states are told apart at a glance.
+        TranslatorCaptionSnapshot awaiting = CreateFixtureSnapshot(
+            "So the first thing you want to do is grab the health potion.",
+            "所以你要做的第一件事是拿到生命药水。",
+            new[] { "先把门锁上，别让它们跟进来。" });
+        awaiting.PendingSource = "And once you have it, head straight back through the tunnel.";
+        RenderSnapshot(outputDir, "caption-overlay-pending-source.png", settings, awaiting);
 
         // The shipped default: one settled line above the sentence being spoken.
         WidgetSettings defaults = WidgetSettings.CreateDefaults();

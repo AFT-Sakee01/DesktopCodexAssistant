@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 // Cache-only projection of independent DCA-Livetranslator caption state. Published by
 // TranslatorCaptionReader and consumed by CaptionOverlayForm; like every other reader snapshot in
@@ -13,6 +13,11 @@ internal sealed class TranslatorCaptionSnapshot
     internal bool CaptionElementsResolved { get; set; }
 
     internal string OriginalCaption { get; set; }
+
+    // Speech the translator has recognized but not translated yet. Shown in the original slot ahead
+    // of OriginalCaption so the strip says what is being said now rather than only what has already
+    // been translated; empty once the translation for it is the one on screen.
+    internal string PendingSource { get; set; }
 
     internal string TranslatedCaption { get; set; }
 
@@ -45,6 +50,7 @@ internal sealed class TranslatorCaptionSnapshot
     internal TranslatorCaptionSnapshot()
     {
         this.OriginalCaption = string.Empty;
+        this.PendingSource = string.Empty;
         this.StatusText = string.Empty;
         this.DiagnosticCode = string.Empty;
         this.TranslatedCaption = string.Empty;
@@ -64,6 +70,7 @@ internal sealed class TranslatorCaptionSnapshot
             TranslatorRunning = this.TranslatorRunning,
             CaptionElementsResolved = this.CaptionElementsResolved,
             OriginalCaption = this.OriginalCaption ?? string.Empty,
+            PendingSource = this.PendingSource ?? string.Empty,
             TranslatedCaption = this.TranslatedCaption ?? string.Empty,
             SettledTranslations = (string[])(this.SettledTranslations ?? new string[0]).Clone(),
             Compressing = this.Compressing,
@@ -86,13 +93,15 @@ internal sealed class TranslatorCaptionSnapshot
             (this.Starting ? (this.StatusText ?? string.Empty) + "" + (this.DiagnosticCode ?? string.Empty) : string.Empty) + "|" +
             string.Join("\u0001", this.SettledTranslations ?? new string[0]) + "|" +
             (this.TranslatedCaption ?? string.Empty) + "|" +
-            (this.OriginalCaption ?? string.Empty);
+            (this.OriginalCaption ?? string.Empty) + "|" +
+            (this.PendingSource ?? string.Empty);
     }
 
     internal bool HasText()
     {
         return !string.IsNullOrWhiteSpace(this.TranslatedCaption) ||
             (this.SettledTranslations != null && this.SettledTranslations.Length > 0) ||
-            !string.IsNullOrWhiteSpace(this.OriginalCaption);
+            !string.IsNullOrWhiteSpace(this.OriginalCaption) ||
+            !string.IsNullOrWhiteSpace(this.PendingSource);
     }
 }

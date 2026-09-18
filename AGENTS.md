@@ -2,7 +2,7 @@
 
 Inherit `C:\Users\GengH\.codex\AGENTS.md`; keep only project constraints here. Documentation rules and owner map: `Docs/AGENTS.md`.
 
-Current version: `2.0.1.14`
+Current version: `2.0.1.15`
 
 ## Workflow
 
@@ -40,4 +40,5 @@ Current version: `2.0.1.14`
 - Completed source/runtime changes default to ARM64 build, backup of the formal executable, overwrite and restart unless the user explicitly excludes those actions. Keep `Core/ProductIdentity.cs`, artifacts and new changelog records version-aligned.
 - Start the deployed resident with `Start-DesktopAssistant.ps1` to detach its lifetime from the agent/terminal job; direct child execution is only for bounded tests and `--stop`.
 - Documentation-only checks: `Docs/AGENTS.md` Gate, JSONL/path/reference/version validation and `git diff --check`; never overwrite the executable just to validate documentation or metadata.
+
 

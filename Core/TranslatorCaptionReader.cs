@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 
 // Cache-only public contract retained for the existing strip/article. All text arrives through the
@@ -55,7 +55,7 @@ internal sealed class TranslatorCaptionReader
                 transcript.Append(entry.translated,entry.original,utc.ToUniversalTime());lastSequence=entry.seq;
             }
             snapshot=new TranslatorCaptionSnapshot{TranslatorRunning=remote.running,CaptionElementsResolved=remote.resolved,
-                OriginalCaption=remote.dca_output&&!remote.display_hidden?(remote.original??""):"",TranslatedCaption=remote.dca_output&&!remote.display_hidden?(remote.translated??""):"",
+                OriginalCaption=remote.dca_output&&!remote.display_hidden?(remote.original??""):"",PendingSource=remote.dca_output&&!remote.display_hidden?(remote.pending_source??""):"",TranslatedCaption=remote.dca_output&&!remote.display_hidden?(remote.translated??""):"",
                 SettledTranslations=remote.dca_output&&!remote.display_hidden?(string[])(remote.settled??new string[0]).Clone():new string[0],
                 Compressing=remote.context_compressing,
                 // Computed from the remote values, never from the blanked local ones: idle hide
