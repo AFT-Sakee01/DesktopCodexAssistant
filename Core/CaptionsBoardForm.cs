@@ -778,6 +778,10 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
                 RunBridgeOperation(action, "output_mode", payload);
                 break;
 
+            case CaptionsHitAction.SentenceModeSet:
+                RunBridgeOperation(action, "sentence_mode", payload);
+                break;
+
             case CaptionsHitAction.ContextFormatSet:
                 RunBridgeOperation(action, "context_format", payload);
                 break;
@@ -1087,6 +1091,7 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
         // settings.json. Each carries the bridge command's value in the hit target's payload, the
         // same way ModelSet and CaptionLanguageSet already do.
         OutputModeSet,
+        SentenceModeSet,
         ContextFormatSet,
         ContextCompressionToggle,
         RecentSentencesMinus,

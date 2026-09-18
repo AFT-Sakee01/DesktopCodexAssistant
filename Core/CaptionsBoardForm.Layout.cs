@@ -254,7 +254,7 @@ internal sealed partial class CaptionsBoardForm
     // and moving the article onto its own tab freed exactly the height they needed.
     //
     // Row height is derived rather than assumed -- the failure strip takes 32px off this page the
-    // moment a translation fails, and all nine rows still have to fit in what is left.
+    // moment a translation fails, and all ten rows still have to fit in what is left.
     private void DrawSettingsPage(
         Graphics g,
         Rectangle bounds,
@@ -266,7 +266,7 @@ internal sealed partial class CaptionsBoardForm
         Font glyphFont,
         bool recordHitTargets)
     {
-        const int RowCount = 9;
+        const int RowCount = 10;
         bool busy = this.operationRunning;
         BridgeSnapshot bridge = CaptionBridgeClient.Cached();
         int gap = S(6);
@@ -275,7 +275,18 @@ internal sealed partial class CaptionsBoardForm
         int rowPitch = rowHeight + gap;
         int y = bounds.Top;
 
-        // 1 · context: the two settings that decide how much history each request carries, plus the
+        // 1 · when a caption is translated at all. First because it is the setting that changes what
+        // the strip does, rather than what it says.
+        Rectangle timingRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
+        y += rowPitch;
+        int tx = DrawRowLabel(g, timingRow, "时机", labelWidth, labelFont);
+        DrawOptionSegments(
+            g, tx, timingRow,
+            new[] { "实时", "整句", "短句" }, new[] { "stream", "sentence", "clause" },
+            bridge == null ? null : bridge.sentence_mode,
+            CaptionsHitAction.SentenceModeSet, bodyFont, busy || bridge == null, recordHitTargets);
+
+        // 2 · context: the two settings that decide how much history each request carries, plus the
         // rolling-summary switch that decides what happens once that history stops fitting.
         Rectangle contextRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
         y += rowPitch;
@@ -326,7 +337,7 @@ internal sealed partial class CaptionsBoardForm
             }
         }
 
-        // 2 · what the history is made of.
+        // 3 · what the history is made of.
         Rectangle formatRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
         y += rowPitch;
         x = DrawRowLabel(g, formatRow, "内容", labelWidth, labelFont);
@@ -337,19 +348,19 @@ internal sealed partial class CaptionsBoardForm
             bridge == null ? null : bridge.context_format,
             CaptionsHitAction.ContextFormatSet, bodyFont, busy || bridge == null, recordHitTargets);
 
-        // 3 · model.
+        // 4 · model.
         Rectangle modelRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
         y += rowPitch;
         bool modelPending = busy && this.pendingAction == CaptionsHitAction.ModelSet;
         x = DrawRowLabel(g, modelRow, modelPending ? "切换中" : "模型", labelWidth, labelFont);
         DrawModelSegments(g, x, modelRow, bodyFont, busy, recordHitTargets);
 
-        // 4 · caption source. This row keeps its own label because that label is also the only place
+        // 5 · caption source. This row keeps its own label because that label is also the only place
         // the consequence of the choice ("原文" against "微软已翻") is spelled out.
         DrawCaptionSourceRow(g, new Rectangle(bounds.Left, y, bounds.Width, rowHeight), labelFont, recordHitTargets);
         y += rowPitch;
 
-        // 5 · where the captions are shown.
+        // 6 · where the captions are shown.
         Rectangle outputRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
         y += rowPitch;
         x = DrawRowLabel(g, outputRow, "输出", labelWidth, labelFont);
@@ -359,7 +370,7 @@ internal sealed partial class CaptionsBoardForm
             bridge == null ? null : bridge.output_mode,
             CaptionsHitAction.OutputModeSet, bodyFont, busy || bridge == null, recordHitTargets);
 
-        // 6 · reading style of the translator's own strip.
+        // 7 · reading style of the translator's own strip.
         Rectangle readingRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
         y += rowPitch;
         x = DrawRowLabel(g, readingRow, "阅读", labelWidth, labelFont);
@@ -374,7 +385,7 @@ internal sealed partial class CaptionsBoardForm
             bridge == null ? null : bridge.opacity_percent.ToString(CultureInfo.InvariantCulture),
             CaptionsHitAction.OpacitySet, smallFont, busy || bridge == null, recordHitTargets);
 
-        // 7 · idle hide, which applies to both strips.
+        // 8 · idle hide, which applies to both strips.
         Rectangle idleRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
         y += rowPitch;
         x = DrawRowLabel(g, idleRow, "隐藏", labelWidth, labelFont);
@@ -384,12 +395,12 @@ internal sealed partial class CaptionsBoardForm
             bridge == null ? null : bridge.idle_hide_seconds.ToString(CultureInfo.InvariantCulture),
             CaptionsHitAction.IdleHideSet, smallFont, busy || bridge == null, recordHitTargets);
 
-        // 8 · this app's own caption strip. Unchanged controls, moved here whole from the row that
+        // 9 · this app's own caption strip. Unchanged controls, moved here whole from the row that
         // used to share space with the article's paging buttons.
         DrawStripControlsRow(g, new Rectangle(bounds.Left, y, bounds.Width, rowHeight), labelWidth, labelFont, bodyFont, monoFont, glyphFont, recordHitTargets);
         y += rowPitch;
 
-        // 9 · the one-shot operations, including the three that only open a page of the translator's
+        // 10 · the one-shot operations, including the three that only open a page of the translator's
         // own settings window. They are actions, so they are plain buttons rather than segments.
         DrawOperationsRow(g, new Rectangle(bounds.Left, y, bounds.Width, rowHeight), labelWidth, labelFont, bodyFont, busy, bridge, recordHitTargets);
     }
@@ -1490,7 +1501,10 @@ internal sealed partial class CaptionsBoardForm
             form.articleFixture = CreateArticleFixture(40);
 
             // Page one. Every control that is not the article's own lives here now, including the
-            // eight rows that used to be buried in the 字幕操作 dropdown.
+            // rows that used to be buried in the 字幕操作 dropdown. The bridge-backed option rows
+            // (timing, context format, output, reading, idle hide) register no targets here on
+            // purpose: with no translator answering, they have no current value to mark and are
+            // drawn inert, so only their absence of overlap is checked.
             form.activePage = CaptionsBoardPage.Settings;
             form.DrawBoard(g, true);
             CaptionsHitAction[] settingsRequired =

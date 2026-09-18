@@ -157,6 +157,19 @@ internal sealed partial class CaptionOverlayForm : LayeredWidgetFormBase
             return;
         }
 
+        // Placed BEFORE the flag goes up, and that order is the whole point: ApplyGeometry refuses
+        // to move the window while editMode is set, because during a drag the user's rectangle is
+        // the truth. Entering edit mode on a strip that is not on screen -- which is every time the
+        // translator has not said anything yet -- therefore used to leave the window at the
+        // rectangle WinForms gives a form that was never shown, roughly 300x300 in the corner. That
+        // rectangle is exactly what pressing 完成 then saved, so one visit to edit mode with no
+        // captions running collapsed the strip to a stub hiding under whatever was in the corner,
+        // with nothing left to grab where the strip used to be.
+        if (enabled && !this.Visible)
+        {
+            ApplyGeometry(ResolveWorkArea());
+        }
+
         this.editMode = enabled;
         this.dragKind = CaptionOverlayDragKind.None;
         // Click-through is what makes the strip safe to leave over a video; it is also what makes
@@ -172,7 +185,6 @@ internal sealed partial class CaptionOverlayForm : LayeredWidgetFormBase
             // and nothing else, which is enough to place it before anyone has said a word.
             if (!this.Visible)
             {
-                ApplyGeometry(ResolveWorkArea());
                 ShowOverlay();
             }
 

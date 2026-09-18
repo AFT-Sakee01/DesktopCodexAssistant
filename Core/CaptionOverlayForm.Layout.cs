@@ -292,6 +292,34 @@ internal sealed partial class CaptionOverlayForm
         }
     }
 
+    // Entering edit mode is the one path that shows the strip before the translator has said
+    // anything, and the rectangle it lands on is the rectangle 完成 saves. It therefore has to be a
+    // real band across the work area, never the placeholder size WinForms gives an unshown form --
+    // a stub in the corner is both unreachable and, once saved, permanent.
+    private static void VerifyEditModeEntryPlacesTheStrip()
+    {
+        WidgetSettings settings = WidgetSettings.CreateDefaults();
+        settings.Normalize();
+        using (CaptionOverlayForm form = new CaptionOverlayForm(settings))
+        {
+            form.snapshot = TranslatorCaptionSnapshot.CreateEmpty();
+            AssertSelfTest(!form.ShouldBeVisible(), "a silent translator must leave the strip hidden before this check means anything");
+
+            form.SetEditMode(true);
+            Rectangle logical = form.GetLogicalBounds();
+            Rectangle workArea = form.ResolveWorkArea();
+            float scale = form.LayerScale <= 0 ? 1.0f : form.LayerScale;
+            int expectedWidth = (int)Math.Round(workArea.Width / scale);
+            AssertSelfTest(
+                logical.Width >= expectedWidth - 2 && logical.Width <= expectedWidth + 2,
+                "edit mode entered on a hidden strip must span the work area, got width " + logical.Width + " against " + expectedWidth);
+            AssertSelfTest(
+                logical.Height >= WidgetSettings.MinCaptionOverlayHeight,
+                "edit mode entered on a hidden strip must keep a usable height, got " + logical.Height);
+            form.SetEditMode(false);
+        }
+    }
+
     // A scrim, not a panel: the strip spans the whole screen width, so a solid bar would black out a
     // band of the video. The fill is heaviest behind the text and fades out at both edges.
     private void DrawScrim(Graphics g, int width)
@@ -360,6 +388,8 @@ internal sealed partial class CaptionOverlayForm
     // immediately when a line they were halfway through slides somewhere else.
     internal static void RunSelfTest()
     {
+        VerifyEditModeEntryPlacesTheStrip();
+
         WidgetSettings settings = WidgetSettings.CreateDefaults();
         settings.Normalize();
         using (CaptionOverlayForm form = new CaptionOverlayForm(settings))

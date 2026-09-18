@@ -68,6 +68,8 @@ internal sealed class BridgeSnapshot
     // board; this is what the caption strip draws its summarizing hint from, so rewording that
     // string cannot silently turn the hint off.
     public bool context_compressing { get; set; }
+    // stream / sentence / clause -- the translator's three-way translation-timing choice.
+    public string sentence_mode { get; set; }
     public int context_compressed_batches { get; set; }
     public string context_format { get; set; }
     public bool context_usage_known { get; set; }
