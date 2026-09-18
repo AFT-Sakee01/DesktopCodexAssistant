@@ -16,12 +16,20 @@ internal sealed partial class CaptionsBoardForm
         {
             form.Size = form.GetDesiredSize();
             form.snapshot = fixture;
-            // The article is half the board, so the sample has to carry one; without it every
+            // The article fills its own page, so the sample has to carry one; without it the article
             // render would only ever show the empty state.
             form.articleFixture = CreateArticleFixture(40);
             string path = Path.Combine(outputDir, "captions-board.png");
             RenderSampleSupport.SaveComposited(outputDir, Path.GetFileName(path), form.Width, form.Height, 255, form.DrawWindowContent);
             Console.WriteLine("Captions board -> " + path + " (" + form.Width + "x" + form.Height + ")");
+
+            // Both pages are rendered: a sample that only ever showed the landing page would not
+            // catch the article page losing its toolbar or its two halves.
+            form.activePage = CaptionsBoardPage.Article;
+            RenderSampleSupport.SaveComposited(outputDir, "captions-board-article.png", form.Width, form.Height, 255, form.DrawWindowContent);
+            Console.WriteLine("Captions board (article page) -> " + Path.Combine(outputDir, "captions-board-article.png"));
+
+            form.activePage = CaptionsBoardPage.Settings;
             form.translationStartConfirmed = true;
             form.snapshot.RecentHistory.Clear();
             RenderSampleSupport.SaveComposited(outputDir, "captions-board-started.png", form.Width, form.Height, 255, form.DrawWindowContent);

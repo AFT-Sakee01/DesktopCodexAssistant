@@ -58,6 +58,9 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
     private bool translationStartConfirmed;
     internal Action<WidgetSettings> TranslationStarted;
     private CaptionsHitAction pendingAction = CaptionsHitAction.None;
+    // Deliberately not persisted: the page is a reading position, not a preference. Reopening the
+    // board lands on the settings page again, which is the page with the state worth checking.
+    private CaptionsBoardPage activePage = CaptionsBoardPage.Settings;
     private string liveCaptionsCollapseNotice = string.Empty;
     private DateTime liveCaptionsCollapseNoticeUtc = DateTime.MinValue;
     // How many article lines the last DrawArticle pass actually painted in the translated half.
@@ -426,7 +429,6 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
 
     private bool UpdateOutsideClickDismissal(DateTime nowUtc)
     {
-        if(OperationsMenuOpen)return false;
         if (!this.Visible || !this.IsLeftDocked || this.CurrentSettings == null ||
             !this.CurrentSettings.LeftDockOutsideClickCollapseEnabled)
         {
@@ -455,7 +457,6 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
 
     private bool UpdateDockCollapse(DateTime nowUtc)
     {
-        if(OperationsMenuOpen){this.dockPointerLeftUtc=DateTime.MinValue;return false;}
         if (!this.IsLeftDocked || !this.Visible)
         {
             this.dockPointerLeftUtc = DateTime.MinValue;
@@ -531,7 +532,7 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
         }
 
         int autoHideSeconds = this.CurrentSettings.CaptionsBoardAutoHideSeconds;
-        if (autoHideSeconds > 0 && !inside && !this.OperationsMenuOpen && !this.operationRunning && now >= this.lastInteractionUtc.AddSeconds(autoHideSeconds))
+        if (autoHideSeconds > 0 && !inside && !this.operationRunning && now >= this.lastInteractionUtc.AddSeconds(autoHideSeconds))
         {
             HideBoard();
             return;
@@ -653,7 +654,16 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
 
     private void ExecuteAction(CaptionsHitAction action, string payload)
     {
-        if(action==CaptionsHitAction.TranslatorSettings&&!operationRunning){OpenOperationsMenu();return;}
+        // Page switching is pure view state: it stays available while a translator write is still
+        // applying, because reading the article is never what a busy translator is busy with.
+        if (action == CaptionsHitAction.PageSettings || action == CaptionsHitAction.PageArticle)
+        {
+            this.activePage = action == CaptionsHitAction.PageArticle ? CaptionsBoardPage.Article : CaptionsBoardPage.Settings;
+            DisarmClear();
+            RenderLayeredWindow();
+            return;
+        }
+
         if (action == CaptionsHitAction.Close)
         {
             HideBoard();
@@ -760,6 +770,63 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
                 this.pendingAction = action;
                 RenderLayeredWindow();
                 Task.Run((Action)delegate { string detail; bool ok = TranslatorControlReader.TryOpenSettings(out detail); CompleteAsyncOperation(reader, ok, detail); });
+                break;
+
+            // Settings that live in the translator. Each is one bridge command; the payload carries
+            // the value the segment or button stands for, so the switch stays one line per row.
+            case CaptionsHitAction.OutputModeSet:
+                RunBridgeOperation(action, "output_mode", payload);
+                break;
+
+            case CaptionsHitAction.ContextFormatSet:
+                RunBridgeOperation(action, "context_format", payload);
+                break;
+
+            case CaptionsHitAction.ContextCompressionToggle:
+                RunBridgeOperation(action, "context_compression", payload);
+                break;
+
+            case CaptionsHitAction.OpacitySet:
+                RunBridgeOperation(action, "opacity_percent", payload);
+                break;
+
+            case CaptionsHitAction.IdleHideSet:
+                RunBridgeOperation(action, "idle_hide_seconds", payload);
+                break;
+
+            case CaptionsHitAction.RecentSentencesMinus:
+            case CaptionsHitAction.RecentSentencesPlus:
+                RunBridgeOperation(action, "recent_sentences", ResolveRecentSentences(action == CaptionsHitAction.RecentSentencesPlus));
+                break;
+
+            case CaptionsHitAction.NewTopic:
+                RunBridgeOperation(action, "new_topic", null);
+                break;
+
+            case CaptionsHitAction.ToggleTemporarilyHidden:
+                RunBridgeOperation(action, "toggle_hidden", null);
+                break;
+
+            case CaptionsHitAction.OpenGlossaryPage:
+                RunBridgeOperation(action, "settings_page", "glossary");
+                break;
+
+            case CaptionsHitAction.OpenShortcutsPage:
+                RunBridgeOperation(action, "settings_page", "shortcuts");
+                break;
+
+            // The two settings that cannot become rows here -- the per-machine monitor list and the
+            // diagnostics prose -- are on the translator's own advanced page, so this opens that.
+            case CaptionsHitAction.OpenTranslatorSettings:
+                RunBridgeOperation(action, "settings", null);
+                break;
+
+            case CaptionsHitAction.RetryTranslation:
+                RunBridgeOperation(action, "retry", null);
+                break;
+
+            case CaptionsHitAction.ReconnectCapture:
+                RunBridgeOperation(action, "reconnect_capture", null);
                 break;
 
             case CaptionsHitAction.CaptionLanguageSet:
@@ -964,7 +1031,6 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
     {
         if (disposing)
         {
-            if(operationsMenu!=null)operationsMenu.Dispose();
             DisposeDockTab();
             this.maintenanceTimer.Stop();
             this.maintenanceTimer.Tick -= OnMaintenanceTick;
@@ -975,9 +1041,19 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
         base.Dispose(disposing);
     }
 
+    // Which page the board is showing. Settings is the landing page: the article is something you
+    // go and read, while everything else here is something you came to change.
+    private enum CaptionsBoardPage
+    {
+        Settings,
+        Article
+    }
+
     private enum CaptionsHitAction
     {
         None,
+        PageSettings,
+        PageArticle,
         ContextAwareToggle,
         NumContextsMinus,
         NumContextsPlus,
@@ -1006,7 +1082,24 @@ internal sealed partial class CaptionsBoardForm : LayeredWidgetFormBase
         // 手动收起 Windows 自己那扇实时辅助字幕窗。自动收起对每个窗口实例只做一次，
         // 用户还原之后就不再管，于是那扇黑色小窗会一直赖在屏幕左上角；这颗按钮是那之后
         // 唯一不用去翻窗口本身的出路。
-        LiveCaptionsCollapse
+        LiveCaptionsCollapse,
+        // Settings that live in the translator, reached over the bridge rather than through its own
+        // settings.json. Each carries the bridge command's value in the hit target's payload, the
+        // same way ModelSet and CaptionLanguageSet already do.
+        OutputModeSet,
+        ContextFormatSet,
+        ContextCompressionToggle,
+        RecentSentencesMinus,
+        RecentSentencesPlus,
+        OpacitySet,
+        IdleHideSet,
+        NewTopic,
+        ToggleTemporarilyHidden,
+        OpenGlossaryPage,
+        OpenShortcutsPage,
+        OpenTranslatorSettings,
+        RetryTranslation,
+        ReconnectCapture
     }
 
     private struct CaptionsHitTarget

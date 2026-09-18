@@ -74,38 +74,15 @@ internal sealed partial class CaptionsBoardForm
 
         int headerHeight = S(22);
         Rectangle header = new Rectangle(content.Left, content.Top, content.Width, headerHeight);
-        int y = header.Bottom + S(7);
+        int y = header.Bottom + S(6);
 
-        DrawDivider(g, content.Left, y, content.Width);
-        y += S(10);
-
-        int toolbarHeight = S(25);
-        Rectangle toolbar = new Rectangle(content.Left, y, content.Width, toolbarHeight);
-        y = toolbar.Bottom + S(9);
-
-        // Caption source gets a full row of its own rather than a chip in the status strip: it is
-        // now ten mutually exclusive options, and ten hit targets cannot share a row with four
-        // service chips at any width this board supports.
-        int captionSourceHeight = S(24);
-        Rectangle captionSourceRow = new Rectangle(content.Left, y, content.Width, captionSourceHeight);
-        y = captionSourceRow.Bottom;
+        // The tab strip replaces the divider that used to sit here: it is the same horizontal rule,
+        // with the two page names riding on it. Settings first because that is where the board opens.
+        int tabStripHeight = S(20);
+        Rectangle tabStrip = new Rectangle(content.Left, y, content.Width, tabStripHeight);
+        y = tabStrip.Bottom + S(9);
 
         bool hasFailure = this.snapshot.RecentHistory.Count > 0 && this.snapshot.RecentHistory[0].IsError;
-        Rectangle alert = Rectangle.Empty;
-        if (hasFailure)
-        {
-            y += S(9);
-            alert = new Rectangle(content.Left, y, content.Width, S(24));
-            y = alert.Bottom;
-        }
-
-        y += S(10);
-        DrawDivider(g, content.Left, y, content.Width);
-        y += S(8);
-
-        int articleToolbarHeight = S(21);
-        Rectangle articleToolbar = new Rectangle(content.Left, y, content.Width, articleToolbarHeight);
-        y = articleToolbar.Bottom + S(6);
 
         // Bottom action row, pinned to the board's own bottom-left corner using the SAME left
         // origin/bottom inset as GuardBoardForm/ResetSpeedBoardForm's footers (S(10), not this
@@ -125,21 +102,43 @@ internal sealed partial class CaptionsBoardForm
         int actionRowHeight = MeasureLineHeight(g, footerFont, S(5));
         Rectangle actionRow = new Rectangle(footerPad, this.Height - footerPad - actionRowHeight, this.Width - footerPad * 2, actionRowHeight);
 
-        Rectangle articleArea = new Rectangle(content.Left, y, content.Width, Math.Max(1, actionRow.Top - S(8) - y));
+        // Everything between the tab strip and the footer belongs to whichever page is active.
+        Rectangle page = new Rectangle(content.Left, y, content.Width, Math.Max(1, actionRow.Top - S(8) - y));
 
         DrawHeader(g, header, titleFont, bodyFont, monoFont);
-        DrawToolbar(g, toolbar, labelFont, bodyFont, monoFont, glyphFont, recordHitTargets);
-        DrawCaptionSourceRow(g, captionSourceRow, labelFont, recordHitTargets);
-        if (hasFailure)
+        DrawTabStrip(g, tabStrip, strongFont, recordHitTargets);
+
+        if (this.activePage == CaptionsBoardPage.Article)
         {
-            DrawFailureAlert(g, alert, smallFont, monoSmallFont);
+            int articleToolbarHeight = S(21);
+            Rectangle articleToolbar = new Rectangle(page.Left, page.Top, page.Width, articleToolbarHeight);
+            Rectangle articleArea = new Rectangle(
+                page.Left,
+                articleToolbar.Bottom + S(6),
+                page.Width,
+                Math.Max(1, page.Bottom - articleToolbar.Bottom - S(6)));
+
+            // The article is drawn before the toolbar that sits above it: the page indicator and the
+            // enabled state of the two paging buttons come from measurements only the article pass
+            // can make, and drawing the toolbar first would leave both one frame behind.
+            DrawArticle(g, articleArea, strongFont, smallFont, monoSmallFont);
+            DrawArticleToolbar(g, articleToolbar, smallFont, smallFont, monoSmallFont, glyphFont, recordHitTargets);
+        }
+        else
+        {
+            Rectangle settingsArea = page;
+            if (hasFailure)
+            {
+                // The failure strip stays on the settings page rather than following the article:
+                // it reports the translator, and the translator is what this page configures.
+                Rectangle alert = new Rectangle(page.Left, page.Bottom - S(24), page.Width, S(24));
+                DrawFailureAlert(g, alert, smallFont, monoSmallFont);
+                settingsArea = new Rectangle(page.Left, page.Top, page.Width, Math.Max(1, alert.Top - S(8) - page.Top));
+            }
+
+            DrawSettingsPage(g, settingsArea, labelFont, bodyFont, smallFont, monoFont, monoSmallFont, glyphFont, recordHitTargets);
         }
 
-        // The article is drawn before the toolbar that sits above it: the page indicator and the
-        // enabled state of the two paging buttons come from measurements only the article pass can
-        // make, and drawing the toolbar first would leave both one frame behind.
-        DrawArticle(g, articleArea, strongFont, smallFont, monoSmallFont);
-        DrawArticleToolbar(g, articleToolbar, smallFont, smallFont, monoSmallFont, glyphFont, recordHitTargets);
         DrawBottomActionRow(g, actionRow, footerFont, labelFont, recordHitTargets);
 
         EdgeDockTabForm.DrawBoardAccentBorder(g, this.Size, EdgeDockTabRole.Captions, this.LayerScale);
@@ -184,6 +183,411 @@ internal sealed partial class CaptionsBoardForm
                 int rightLeft = statusLeft + dotSize + S(80);
                 g.DrawString(sinceText, monoFont, mutedBrush, new Rectangle(rightLeft, bounds.Top, Math.Max(1, bounds.Right - rightLeft), bounds.Height), far);
             }
+        }
+    }
+
+    // Two page names riding on the rule that used to be a plain divider: the active one carries the
+    // board accent and an underline sitting on that rule, the other is muted text. A tab that is
+    // already open registers no hit target, matching every other "this one is in effect" control on
+    // this board.
+    private void DrawTabStrip(Graphics g, Rectangle bounds, Font font, bool recordHitTargets)
+    {
+        string[] labels = { "设置", "字幕记录" };
+        CaptionsBoardPage[] pages = { CaptionsBoardPage.Settings, CaptionsBoardPage.Article };
+        CaptionsHitAction[] actions = { CaptionsHitAction.PageSettings, CaptionsHitAction.PageArticle };
+        Color accent = EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.Captions);
+        int gap = S(6);
+        int x = bounds.Left;
+        int ruleY = bounds.Bottom - 1;
+
+        using (Pen rule = new Pen(DesignTokens.WithAlpha(DesignTokens.Colors.Border, 116), Math.Max(1.0f, this.LayerScale)))
+        {
+            g.DrawLine(rule, bounds.Left, ruleY, bounds.Right, ruleY);
+        }
+
+        for (int i = 0; i < labels.Length; i++)
+        {
+            bool active = this.activePage == pages[i];
+            int width = MeasureTextWidth(g, labels[i], font) + S(16);
+            Rectangle tab = new Rectangle(x, bounds.Top, width, bounds.Height);
+
+            using (SolidBrush text = new SolidBrush(active ? accent : DesignTokens.Colors.TextMuted))
+            using (StringFormat centered = CreateFormat(StringAlignment.Center, StringTrimming.None))
+            {
+                g.DrawString(labels[i], font, text, tab, centered);
+            }
+
+            if (active)
+            {
+                using (Pen underline = new Pen(accent, Math.Max(1.6f, this.LayerScale * 1.6f)))
+                {
+                    g.DrawLine(underline, tab.Left + S(3), ruleY, tab.Right - S(3), ruleY);
+                }
+            }
+            else if (recordHitTargets)
+            {
+                this.hitTargets.Add(new CaptionsHitTarget { Bounds = tab, Action = actions[i] });
+            }
+
+            x = tab.Right + gap;
+        }
+
+        // The article's own count rides on the far right of this strip so the record tab advertises
+        // that it has something in it without having to be opened.
+        CaptionTranscript transcript = ResolveTranscript();
+        int sentences = transcript == null ? 0 : transcript.Count;
+        if (sentences > 0)
+        {
+            string counter = sentences.ToString(CultureInfo.InvariantCulture) + " 句";
+            int counterWidth = MeasureTextWidth(g, counter, font) + S(8);
+            using (SolidBrush muted = new SolidBrush(DesignTokens.Colors.GlyphMuted))
+            using (StringFormat far = CreateFormat(StringAlignment.Far))
+            {
+                g.DrawString(counter, font, muted, new Rectangle(bounds.Right - counterWidth, bounds.Top, counterWidth, bounds.Height), far);
+            }
+        }
+    }
+
+    // The settings page. Everything that used to be split between this board's own toolbar rows and
+    // the 字幕操作 dropdown is one labelled row per topic here. The dropdown is gone: a menu carrying
+    // fifteen settings behind one unlabelled button is where those settings went to be forgotten,
+    // and moving the article onto its own tab freed exactly the height they needed.
+    //
+    // Row height is derived rather than assumed -- the failure strip takes 32px off this page the
+    // moment a translation fails, and all nine rows still have to fit in what is left.
+    private void DrawSettingsPage(
+        Graphics g,
+        Rectangle bounds,
+        Font labelFont,
+        Font bodyFont,
+        Font smallFont,
+        Font monoFont,
+        Font monoSmallFont,
+        Font glyphFont,
+        bool recordHitTargets)
+    {
+        const int RowCount = 9;
+        bool busy = this.operationRunning;
+        BridgeSnapshot bridge = CaptionBridgeClient.Cached();
+        int gap = S(6);
+        int rowHeight = Math.Max(S(15), (bounds.Height - gap * (RowCount - 1)) / RowCount);
+        int labelWidth = MeasureTextWidth(g, "字幕条", labelFont) + S(10);
+        int rowPitch = rowHeight + gap;
+        int y = bounds.Top;
+
+        // 1 · context: the two settings that decide how much history each request carries, plus the
+        // rolling-summary switch that decides what happens once that history stops fitting.
+        Rectangle contextRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
+        y += rowPitch;
+        int x = DrawRowLabel(g, contextRow, "上下文", labelWidth, labelFont);
+        int toggleHeight = Math.Min(S(15), contextRow.Height);
+        Rectangle awareBounds = new Rectangle(x, contextRow.Top + (contextRow.Height - toggleHeight) / 2, S(28), toggleHeight);
+        DrawToggle(g, awareBounds, this.snapshot.ContextAware, busy);
+        if (recordHitTargets && !busy)
+        {
+            this.hitTargets.Add(new CaptionsHitTarget { Bounds = awareBounds, Action = CaptionsHitAction.ContextAwareToggle });
+        }
+
+        x = awareBounds.Right + S(8);
+        bool numContextsPending = busy &&
+            (this.pendingAction == CaptionsHitAction.NumContextsMinus || this.pendingAction == CaptionsHitAction.NumContextsPlus);
+        string roundsValue = numContextsPending
+            ? "…"
+            : (this.snapshot.NumContextsKnown ? this.snapshot.NumContexts.ToString(CultureInfo.InvariantCulture) : "--");
+        Rectangle roundsBounds = DrawStepper(
+            g, x, contextRow.Top, contextRow.Height, roundsValue, monoFont, glyphFont, busy, recordHitTargets,
+            CaptionsHitAction.NumContextsMinus, CaptionsHitAction.NumContextsPlus);
+
+        x = roundsBounds.Right + S(8);
+        bool compressionOn = bridge != null && bridge.context_compression;
+        bool compressionSupported = bridge != null && bridge.context_compression_supported;
+        int compressWidth = MeasureTextWidth(g, "压缩", bodyFont) + S(14);
+        Rectangle compressBounds = new Rectangle(x, contextRow.Top, compressWidth, contextRow.Height);
+        DrawStateButton(g, compressBounds, "压缩", compressionOn, bodyFont);
+        if (recordHitTargets && !busy && compressionSupported)
+        {
+            this.hitTargets.Add(new CaptionsHitTarget
+            {
+                Bounds = compressBounds,
+                Action = CaptionsHitAction.ContextCompressionToggle,
+                Payload = compressionOn ? "false" : "true",
+            });
+        }
+
+        // Whatever room is left on this row reports what the last request actually carried -- the
+        // number the two controls to its left are aimed at, which was previously a disabled menu row.
+        int usageLeft = compressBounds.Right + S(10);
+        if (bounds.Right - usageLeft > S(60))
+        {
+            using (SolidBrush muted = new SolidBrush(DesignTokens.Colors.GlyphMuted))
+            using (StringFormat far = CreateFormat(StringAlignment.Far))
+            {
+                g.DrawString(ContextUsageLabel(bridge), monoSmallFont, muted, new Rectangle(usageLeft, contextRow.Top, bounds.Right - usageLeft, contextRow.Height), far);
+            }
+        }
+
+        // 2 · what the history is made of.
+        Rectangle formatRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
+        y += rowPitch;
+        x = DrawRowLabel(g, formatRow, "内容", labelWidth, labelFont);
+        string[] formatValues = { "source", "translation", "bilingual" };
+        DrawOptionSegments(
+            g, x, formatRow,
+            new[] { "仅原文", "仅译文", "双语" }, formatValues,
+            bridge == null ? null : bridge.context_format,
+            CaptionsHitAction.ContextFormatSet, bodyFont, busy || bridge == null, recordHitTargets);
+
+        // 3 · model.
+        Rectangle modelRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
+        y += rowPitch;
+        bool modelPending = busy && this.pendingAction == CaptionsHitAction.ModelSet;
+        x = DrawRowLabel(g, modelRow, modelPending ? "切换中" : "模型", labelWidth, labelFont);
+        DrawModelSegments(g, x, modelRow, bodyFont, busy, recordHitTargets);
+
+        // 4 · caption source. This row keeps its own label because that label is also the only place
+        // the consequence of the choice ("原文" against "微软已翻") is spelled out.
+        DrawCaptionSourceRow(g, new Rectangle(bounds.Left, y, bounds.Width, rowHeight), labelFont, recordHitTargets);
+        y += rowPitch;
+
+        // 5 · where the captions are shown.
+        Rectangle outputRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
+        y += rowPitch;
+        x = DrawRowLabel(g, outputRow, "输出", labelWidth, labelFont);
+        DrawOptionSegments(
+            g, x, outputRow,
+            new[] { "自动", "独立字幕", "DCA", "两处" }, new[] { "auto", "standalone", "dca", "both" },
+            bridge == null ? null : bridge.output_mode,
+            CaptionsHitAction.OutputModeSet, bodyFont, busy || bridge == null, recordHitTargets);
+
+        // 6 · reading style of the translator's own strip.
+        Rectangle readingRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
+        y += rowPitch;
+        x = DrawRowLabel(g, readingRow, "阅读", labelWidth, labelFont);
+        string recentValue = bridge == null ? "--" : bridge.recent_sentences.ToString(CultureInfo.InvariantCulture);
+        Rectangle recentBounds = DrawStepper(
+            g, x, readingRow.Top, readingRow.Height, recentValue, monoFont, glyphFont, busy || bridge == null, recordHitTargets,
+            CaptionsHitAction.RecentSentencesMinus, CaptionsHitAction.RecentSentencesPlus);
+        x = recentBounds.Right + S(10);
+        DrawOptionSegments(
+            g, x, readingRow,
+            new[] { "25%", "50%", "75%", "92%", "100%" }, new[] { "25", "50", "75", "92", "100" },
+            bridge == null ? null : bridge.opacity_percent.ToString(CultureInfo.InvariantCulture),
+            CaptionsHitAction.OpacitySet, smallFont, busy || bridge == null, recordHitTargets);
+
+        // 7 · idle hide, which applies to both strips.
+        Rectangle idleRow = new Rectangle(bounds.Left, y, bounds.Width, rowHeight);
+        y += rowPitch;
+        x = DrawRowLabel(g, idleRow, "隐藏", labelWidth, labelFont);
+        DrawOptionSegments(
+            g, x, idleRow,
+            new[] { "一直显示", "5 秒", "15 秒", "30 秒", "60 秒" }, new[] { "0", "5", "15", "30", "60" },
+            bridge == null ? null : bridge.idle_hide_seconds.ToString(CultureInfo.InvariantCulture),
+            CaptionsHitAction.IdleHideSet, smallFont, busy || bridge == null, recordHitTargets);
+
+        // 8 · this app's own caption strip. Unchanged controls, moved here whole from the row that
+        // used to share space with the article's paging buttons.
+        DrawStripControlsRow(g, new Rectangle(bounds.Left, y, bounds.Width, rowHeight), labelWidth, labelFont, bodyFont, monoFont, glyphFont, recordHitTargets);
+        y += rowPitch;
+
+        // 9 · the one-shot operations, including the three that only open a page of the translator's
+        // own settings window. They are actions, so they are plain buttons rather than segments.
+        DrawOperationsRow(g, new Rectangle(bounds.Left, y, bounds.Width, rowHeight), labelWidth, labelFont, bodyFont, busy, bridge, recordHitTargets);
+    }
+
+    private int DrawRowLabel(Graphics g, Rectangle row, string label, int labelWidth, Font font)
+    {
+        using (SolidBrush brush = new SolidBrush(DesignTokens.Colors.TextMuted))
+        using (StringFormat near = CreateFormat(StringAlignment.Near))
+        {
+            g.DrawString(label, font, brush, new Rectangle(row.Left, row.Top, labelWidth, row.Height), near);
+        }
+
+        return row.Left + labelWidth;
+    }
+
+    // One segment per option, measured per label rather than given an equal share: these sets mix
+    // two-character and four-character labels, and equal shares would either clip the long one or
+    // strand the short one. Returns the right edge of the group.
+    private int DrawOptionSegments(
+        Graphics g,
+        int left,
+        Rectangle row,
+        string[] labels,
+        string[] values,
+        string activeValue,
+        CaptionsHitAction action,
+        Font font,
+        bool busy,
+        bool recordHitTargets)
+    {
+        int gap = S(3);
+        int x = left;
+        for (int i = 0; i < labels.Length; i++)
+        {
+            int width = MeasureTextWidth(g, labels[i], font) + S(12);
+            Rectangle bounds = new Rectangle(x, row.Top, width, row.Height);
+            bool active = activeValue != null && string.Equals(values[i], activeValue, StringComparison.Ordinal);
+            DrawOptionSegment(g, bounds, labels[i], active, font, busy, recordHitTargets, values[i], action);
+            x = bounds.Right + gap;
+        }
+
+        return x - gap;
+    }
+
+    // The caption strip's own controls: show/hide, hover-avoidance, placement, and how many settled
+    // lines it keeps. 收起 is here too -- it acts on Windows' own caption window, which is the other
+    // thing on screen that this strip has to share space with.
+    private void DrawStripControlsRow(
+        Graphics g,
+        Rectangle row,
+        int labelWidth,
+        Font labelFont,
+        Font bodyFont,
+        Font monoFont,
+        Font glyphFont,
+        bool recordHitTargets)
+    {
+        bool editing = IsCaptionOverlayEditing;
+        bool shown = IsCaptionOverlayDisplayEnabled;
+        bool hoverAutoHide = IsCaptionOverlayHoverAutoHideEnabled;
+        int gap = S(4);
+        int x = DrawRowLabel(g, row, "字幕条", labelWidth, labelFont);
+
+        // The button says what pressing it does, not what the current state is.
+        string displayLabel = shown ? "隐藏" : "显示";
+        int displayWidth = MeasureTextWidth(g, displayLabel, bodyFont) + S(14);
+        Rectangle displayBounds = new Rectangle(x, row.Top, displayWidth, row.Height);
+        DrawToolbarButton(
+            g, displayBounds, displayLabel,
+            shown ? DesignTokens.Colors.Border : EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.Captions),
+            bodyFont, false);
+        if (recordHitTargets)
+        {
+            this.hitTargets.Add(new CaptionsHitTarget { Bounds = displayBounds, Action = CaptionsHitAction.OverlayDisplayToggle });
+        }
+
+        // 避让 is a standing preference, not an action, so it is drawn filled while on rather than
+        // changing its label. It is never inert, including while the strip is hidden: it is a
+        // setting for the next time the strip is on screen rather than a thing you do to it.
+        x = displayBounds.Right + gap;
+        int hoverWidth = MeasureTextWidth(g, "避让", bodyFont) + S(14);
+        Rectangle hoverBounds = new Rectangle(x, row.Top, hoverWidth, row.Height);
+        DrawStateButton(g, hoverBounds, "避让", hoverAutoHide, bodyFont);
+        if (recordHitTargets)
+        {
+            this.hitTargets.Add(new CaptionsHitTarget { Bounds = hoverBounds, Action = CaptionsHitAction.OverlayHoverAutoHideToggle });
+        }
+
+        // Editing is a mode, so the button says what pressing it will do. Both placement buttons go
+        // dead while the strip is hidden: there is nothing on screen to place, and a live button
+        // that silently does nothing is worse than one that looks disabled.
+        x = hoverBounds.Right + gap;
+        string editLabel = editing ? "完成" : "调整";
+        int editWidth = MeasureTextWidth(g, editLabel, bodyFont) + S(14);
+        Rectangle editBounds = new Rectangle(x, row.Top, editWidth, row.Height);
+        DrawToolbarButton(
+            g, editBounds, editLabel,
+            editing ? DesignTokens.Colors.Success : EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.Captions),
+            bodyFont, !shown);
+        if (recordHitTargets && shown)
+        {
+            this.hitTargets.Add(new CaptionsHitTarget { Bounds = editBounds, Action = CaptionsHitAction.OverlayEditToggle });
+        }
+
+        x = editBounds.Right + gap;
+        int resetWidth = MeasureTextWidth(g, "复位", bodyFont) + S(14);
+        Rectangle resetBounds = new Rectangle(x, row.Top, resetWidth, row.Height);
+        DrawToolbarButton(g, resetBounds, "复位", DesignTokens.Colors.Border, bodyFont, !shown);
+        if (recordHitTargets && shown)
+        {
+            this.hitTargets.Add(new CaptionsHitTarget { Bounds = resetBounds, Action = CaptionsHitAction.OverlayReset });
+        }
+
+        // 收起 does not grey out with the strip: Windows' own caption window is in the way whether or
+        // not this app is drawing captions over it.
+        x = resetBounds.Right + gap;
+        int collapseWidth = MeasureTextWidth(g, "收起", bodyFont) + S(14);
+        Rectangle collapseBounds = new Rectangle(x, row.Top, collapseWidth, row.Height);
+        DrawToolbarButton(g, collapseBounds, "收起", EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.Captions), bodyFont, false);
+        if (recordHitTargets)
+        {
+            this.hitTargets.Add(new CaptionsHitTarget { Bounds = collapseBounds, Action = CaptionsHitAction.LiveCaptionsCollapse });
+        }
+
+        int settledLines = this.CurrentSettings == null
+            ? WidgetSettings.DefaultCaptionOverlaySettledLines
+            : this.CurrentSettings.CaptionOverlaySettledLines;
+        string settledText = settledLines.ToString(CultureInfo.InvariantCulture);
+        int stepperWidth = MeasureStepperWidth(g, settledText, monoFont, row.Height);
+        int linesLabelWidth = MeasureTextWidth(g, "句数", labelFont) + S(8);
+        int stepperLeft = row.Right - stepperWidth;
+        if (stepperLeft - linesLabelWidth - S(6) > collapseBounds.Right + S(10))
+        {
+            using (SolidBrush muted = new SolidBrush(DesignTokens.Colors.GlyphMuted))
+            using (StringFormat near = CreateFormat(StringAlignment.Near))
+            {
+                g.DrawString("句数", labelFont, muted, new Rectangle(stepperLeft - linesLabelWidth - S(6), row.Top, linesLabelWidth, row.Height), near);
+            }
+        }
+
+        DrawStepper(
+            g, stepperLeft, row.Top, row.Height, settledText, monoFont, glyphFont, false, recordHitTargets,
+            CaptionsHitAction.SettledLinesMinus, CaptionsHitAction.SettledLinesPlus);
+    }
+
+    // The one-shot operations. 术语表/快捷键/翻译设置 only ask the translator to open the matching page
+    // of its own settings window -- the two settings that cannot become rows here (the monitor list
+    // is per-machine and the diagnostics are prose) live behind the last of them.
+    private void DrawOperationsRow(
+        Graphics g,
+        Rectangle row,
+        int labelWidth,
+        Font labelFont,
+        Font bodyFont,
+        bool busy,
+        BridgeSnapshot bridge,
+        bool recordHitTargets)
+    {
+        int gap = S(4);
+        int x = DrawRowLabel(g, row, "操作", labelWidth, labelFont);
+        bool hiddenNow = bridge != null && bridge.temporarily_hidden;
+        string[] labels =
+        {
+            "新话题",
+            hiddenNow ? "恢复字幕" : "临时隐藏",
+            "术语表",
+            "快捷键",
+            "翻译设置",
+            "重试",
+            "重连",
+        };
+        CaptionsHitAction[] actions =
+        {
+            CaptionsHitAction.NewTopic,
+            CaptionsHitAction.ToggleTemporarilyHidden,
+            CaptionsHitAction.OpenGlossaryPage,
+            CaptionsHitAction.OpenShortcutsPage,
+            CaptionsHitAction.OpenTranslatorSettings,
+            CaptionsHitAction.RetryTranslation,
+            CaptionsHitAction.ReconnectCapture,
+        };
+
+        for (int i = 0; i < labels.Length; i++)
+        {
+            int width = MeasureTextWidth(g, labels[i], bodyFont) + S(12);
+            if (x + width > row.Right)
+            {
+                break;
+            }
+
+            Rectangle bounds = new Rectangle(x, row.Top, width, row.Height);
+            DrawToolbarButton(g, bounds, labels[i], DesignTokens.Colors.Border, bodyFont, busy);
+            if (recordHitTargets && !busy)
+            {
+                this.hitTargets.Add(new CaptionsHitTarget { Bounds = bounds, Action = actions[i] });
+            }
+
+            x = bounds.Right + gap;
         }
     }
 
@@ -455,9 +859,11 @@ internal sealed partial class CaptionsBoardForm
     // toggle+close pair at the end of the middle toolbar) now lives in one row pinned to the board's
     // bottom-left corner. Geometry (font, row height, left origin) is handed in by DrawBoard already
     // matched to the other seven boards' shared footer rule -- see the comment at that call site.
-    // Left-to-right: 翻译设置, 启动/暂停翻译 (primary), 关闭 (close) -- the same order and shape
-    // GuardBoardForm.DrawFooter/ResetSpeedBoardForm.DrawFooter use for their own primary+close pairs,
-    // with 翻译设置 added ahead of them since this board has one more real control than theirs do.
+    // Left-to-right: 启动/暂停翻译 (primary), 关闭 (close) -- the same order and shape
+    // GuardBoardForm.DrawFooter/ResetSpeedBoardForm.DrawFooter use for their own primary+close pairs.
+    // The 字幕操作 ▾ button that used to lead this row is gone: its menu's contents are rows on the
+    // settings page now, and a footer button that only opened a menu of settings was the reason
+    // those settings were hard to find.
     // GenieX/实时字幕 are right-aligned in the same row: their total width is measured up front
     // (MeasureServiceChipWidth) so they can be placed from bounds.Right backward, then drawn normally
     // left-to-right from that computed start. The attribution text this row used to carry is dropped:
@@ -467,17 +873,6 @@ internal sealed partial class CaptionsBoardForm
         bool busy = this.operationRunning;
         int gap = S(4);
         int x = bounds.Left;
-
-        string settingsLabel = "字幕操作 ▾";
-        int settingsWidth = Math.Min(bounds.Width, Math.Max(S(42), MeasureTextWidth(g, settingsLabel, buttonFont) + S(14)));
-        Rectangle settingsBounds = new Rectangle(x, bounds.Top, settingsWidth, bounds.Height);
-        DrawToolbarButton(g, settingsBounds, settingsLabel, DesignTokens.Colors.TextMuted, buttonFont, busy);
-        if (recordHitTargets && !busy)
-        {
-            this.hitTargets.Add(new CaptionsHitTarget { Bounds = settingsBounds, Action = CaptionsHitAction.TranslatorSettings });
-        }
-
-        x = settingsBounds.Right + gap;
 
         bool runningPending = busy && this.pendingAction == CaptionsHitAction.ToggleRunning;
         string toggleLabel = runningPending ? "处理中…" : (this.snapshot.IsRunning ? "◼ 暂停翻译" : "▶ 启动翻译");
@@ -626,14 +1021,17 @@ internal sealed partial class CaptionsBoardForm
             int width = MeasureTextWidth(g, label, font) + S(14);
             Rectangle bounds = new Rectangle(x, row.Top, width, row.Height);
             bool active = string.Equals(models[i], this.snapshot.ModelName, StringComparison.Ordinal);
-            DrawModelSegment(g, bounds, label, active, font, busy, recordHitTargets, models[i]);
+            DrawOptionSegment(g, bounds, label, active, font, busy, recordHitTargets, models[i], CaptionsHitAction.ModelSet);
             x = bounds.Right + gap;
         }
 
         return x - gap;
     }
 
-    private void DrawModelSegment(
+    // One "pick one of N" segment. Shared by the model row, the three bridge-backed option rows and
+    // anything else that needs the same shape; the caption-source row keeps its own painter because
+    // its active segment can also mean "Microsoft already translated this", which is a warning.
+    private void DrawOptionSegment(
         Graphics g,
         Rectangle bounds,
         string label,
@@ -641,7 +1039,8 @@ internal sealed partial class CaptionsBoardForm
         Font font,
         bool busy,
         bool recordHitTargets,
-        string modelName)
+        string payload,
+        CaptionsHitAction action)
     {
         Color accent = EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.Captions);
         Color borderColor = active ? accent : DesignTokens.Colors.Border;
@@ -665,15 +1064,17 @@ internal sealed partial class CaptionsBoardForm
             g.DrawString(label, font, textBrush, bounds, center);
         }
 
-        // The model already in effect is inert, exactly like the active caption-source segment:
-        // re-applying it costs a translator restart plus a model reload and changes nothing.
+        // The option already in effect is inert, exactly like the active caption-source segment:
+        // for the model row, re-applying it costs a translator restart plus a model reload and
+        // changes nothing; for the rest it would spend a bridge round trip to write what is
+        // already there.
         if (recordHitTargets && !busy && !active)
         {
             this.hitTargets.Add(new CaptionsHitTarget
             {
                 Bounds = bounds,
-                Action = CaptionsHitAction.ModelSet,
-                Payload = modelName,
+                Action = action,
+                Payload = payload,
             });
         }
     }
@@ -738,45 +1139,13 @@ internal sealed partial class CaptionsBoardForm
         }
     }
 
-    // One row, two groups, split by what they act on. Left of the separator everything acts on the
-    // article; right of it everything acts on the caption strip, under a 字幕条 label that says so.
-    //
-    // The split exists because the first version did not have it: 编辑 and 重置 sat among 导出 and 清除
-    // with nothing to say they were about the strip, and they read as "edit the text" and "reset the
-    // text" -- the two most alarming things a button next to a transcript could mean. Renamed to
-    // 调整/复位 for the same reason: 编辑 and 重置 are what you call operations on content.
+    // The article page's own toolbar. It used to share this row with the caption strip's controls
+    // behind a vertical separator; those moved to the settings page when the article got a page of
+    // its own, so everything here now acts on the article and nothing needs to say so.
     private void DrawArticleToolbar(Graphics g, Rectangle bounds, Font labelFont, Font bodyFont, Font monoFont, Font glyphFont, bool recordHitTargets)
     {
         int gap = S(4);
         int groupGap = S(9);
-
-        // The strip group is measured and right-aligned first, so the article group on the left knows
-        // where it has to stop.
-        bool editing = IsCaptionOverlayEditing;
-        bool shown = IsCaptionOverlayDisplayEnabled;
-        bool hoverAutoHide = IsCaptionOverlayHoverAutoHideEnabled;
-        // The button says what pressing it does, not what the current state is.
-        string displayLabel = shown ? "隐藏" : "显示";
-        string editLabel = editing ? "完成" : "调整";
-        string stripLabel = "字幕条";
-        string linesLabel = "句数";
-        int settledLines = this.CurrentSettings == null
-            ? WidgetSettings.DefaultCaptionOverlaySettledLines
-            : this.CurrentSettings.CaptionOverlaySettledLines;
-        string settledText = settledLines.ToString(CultureInfo.InvariantCulture);
-
-        int stripLabelWidth = MeasureTextWidth(g, stripLabel, labelFont) + S(8);
-        int displayWidth = MeasureTextWidth(g, displayLabel, bodyFont) + S(14);
-        int hoverWidth = MeasureTextWidth(g, "避让", bodyFont) + S(14);
-        int editWidth = MeasureTextWidth(g, editLabel, bodyFont) + S(14);
-        int resetWidth = MeasureTextWidth(g, "复位", bodyFont) + S(14);
-        int collapseWidth = MeasureTextWidth(g, "收起", bodyFont) + S(14);
-        int linesLabelWidth = MeasureTextWidth(g, linesLabel, labelFont) + S(8);
-        int stepperWidth = MeasureStepperWidth(g, settledText, monoFont, bounds.Height);
-
-        // The article group, measured now so the row knows whether both groups fit before it commits
-        // to drawing either. The buttons are the controls; the two section labels only name them.
-        int articleLabelWidth = S(40) + gap;
         int pageWidth = S(PageButtonLogicalWidth);
         string pageText = (this.articleMaxPageBack - this.articlePageBack + 1).ToString(CultureInfo.InvariantCulture) +
             "/" + (this.articleMaxPageBack + 1).ToString(CultureInfo.InvariantCulture);
@@ -786,178 +1155,9 @@ internal sealed partial class CaptionsBoardForm
         string clearLabel = armed ? "确认" : "清除";
         int clearWidth = MeasureTextWidth(g, clearLabel, bodyFont) + S(14);
 
-        // Labels are given up before anything the user can press, and the article label goes first: the
-        // text it names is directly below it, while the strip group has no such context. A narrow board
-        // therefore loses words, never buttons -- an unreachable control would be a worse trade than an
-        // unlabelled group. Widths are measured rather than assumed because the labels are CJK and the
-        // font follows LayerScale.
-        bool showArticleLabel = true;
-        bool showStripLabel = true;
-        bool showLinesLabel = true;
-        // 「收起」是这一行里唯一有替代路径的控件——收不到时用户仍可直接最小化那扇窗——
-        // 所以它是标签全部让完之后第一个被放弃的按钮。其余按钮一个都不能丢：
-        // 够不着的控件比没有标签的分组更糟。
-        bool showCollapse = true;
-        for (int attempt = 0; attempt < 4; attempt++)
-        {
-            int articleGroup = (showArticleLabel ? articleLabelWidth : 0) + pageWidth + gap + pageWidth + gap +
-                pageTextWidth + groupGap + exportWidth + gap + clearWidth;
-            int stripGroup = (showStripLabel ? stripLabelWidth + gap : 0) + displayWidth + gap + hoverWidth +
-                gap + editWidth + gap + resetWidth + (showCollapse ? gap + collapseWidth : 0) + groupGap +
-                (showLinesLabel ? linesLabelWidth + gap : 0) + stepperWidth;
-            if (articleGroup + groupGap + stripGroup <= bounds.Width)
-            {
-                break;
-            }
-
-            if (showArticleLabel)
-            {
-                showArticleLabel = false;
-            }
-            else if (showLinesLabel)
-            {
-                showLinesLabel = false;
-            }
-            else if (showStripLabel)
-            {
-                showStripLabel = false;
-            }
-            else
-            {
-                showCollapse = false;
-            }
-        }
-
-        int stripGroupWidth = (showStripLabel ? stripLabelWidth + gap : 0) + displayWidth + gap + hoverWidth +
-            gap + editWidth + gap + resetWidth + (showCollapse ? gap + collapseWidth : 0) + groupGap +
-            (showLinesLabel ? linesLabelWidth + gap : 0) + stepperWidth;
-        int stripLeft = bounds.Right - stripGroupWidth;
-
-        using (SolidBrush labelBrush = new SolidBrush(DesignTokens.Colors.GlyphMuted))
-        using (StringFormat near = CreateFormat(StringAlignment.Near))
-        {
-            if (showArticleLabel)
-            {
-                g.DrawString("文 章", labelFont, labelBrush, new Rectangle(bounds.Left, bounds.Top, S(40), bounds.Height), near);
-            }
-
-            if (showStripLabel)
-            {
-                g.DrawString(stripLabel, labelFont, labelBrush, new Rectangle(stripLeft, bounds.Top, stripLabelWidth, bounds.Height), near);
-            }
-        }
-
-        int sx = stripLeft + (showStripLabel ? stripLabelWidth + gap : 0);
-        // Hiding only stops the drawing: the reader keeps polling and the article keeps recording,
-        // which is why this is a button here and not the master switch in the settings window. Muted
-        // while hidden, so a glance at the row says which state the strip is in.
-        Rectangle displayBounds = new Rectangle(sx, bounds.Top, displayWidth, bounds.Height);
-        DrawToolbarButton(
-            g,
-            displayBounds,
-            displayLabel,
-            shown ? DesignTokens.Colors.Border : EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.Captions),
-            bodyFont,
-            false);
-        if (recordHitTargets)
-        {
-            this.hitTargets.Add(new CaptionsHitTarget { Bounds = displayBounds, Action = CaptionsHitAction.OverlayDisplayToggle });
-        }
-
-        sx = displayBounds.Right + gap;
-        // 避让 is a standing preference, not an action, so it is drawn filled while on rather than
-        // changing its label -- the same shape the model and caption-source segments use for "this
-        // one is in effect". Pressing it toggles; it is never inert, including while hidden, because
-        // it is a setting for the next time the strip is on screen rather than a thing you do to it.
-        Rectangle hoverBounds = new Rectangle(sx, bounds.Top, hoverWidth, bounds.Height);
-        DrawStateButton(g, hoverBounds, "避让", hoverAutoHide, bodyFont);
-        if (recordHitTargets)
-        {
-            this.hitTargets.Add(new CaptionsHitTarget { Bounds = hoverBounds, Action = CaptionsHitAction.OverlayHoverAutoHideToggle });
-        }
-
-        sx = hoverBounds.Right + gap;
-        // Editing is a mode, so the button says what pressing it will do: 调整 to enter, 完成 to leave
-        // and save. Green while editing, because that press is the one that commits the new rectangle.
-        // Both placement buttons go dead while the strip is hidden -- there is nothing on screen to
-        // place, and a live button that silently does nothing is worse than one that looks disabled.
-        Rectangle editBounds = new Rectangle(sx, bounds.Top, editWidth, bounds.Height);
-        DrawToolbarButton(
-            g,
-            editBounds,
-            editLabel,
-            editing ? DesignTokens.Colors.Success : EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.Captions),
-            bodyFont,
-            !shown);
-        if (recordHitTargets && shown)
-        {
-            this.hitTargets.Add(new CaptionsHitTarget { Bounds = editBounds, Action = CaptionsHitAction.OverlayEditToggle });
-        }
-
-        sx = editBounds.Right + gap;
-        Rectangle resetBounds = new Rectangle(sx, bounds.Top, resetWidth, bounds.Height);
-        DrawToolbarButton(g, resetBounds, "复位", DesignTokens.Colors.Border, bodyFont, !shown);
-        if (recordHitTargets && shown)
-        {
-            this.hitTargets.Add(new CaptionsHitTarget { Bounds = resetBounds, Action = CaptionsHitAction.OverlayReset });
-        }
-
-        // 收起 Windows 自己那扇实时辅助字幕窗。它不是覆盖条的控件，所以不随 shown 变灰：
-        // 横幅藏起来的时候那扇窗一样碍事，甚至更需要收。
-        if (showCollapse)
-        {
-            sx = resetBounds.Right + gap;
-            Rectangle collapseBounds = new Rectangle(sx, bounds.Top, collapseWidth, bounds.Height);
-            DrawToolbarButton(
-                g,
-                collapseBounds,
-                "收起",
-                EdgeDockTabForm.ResolveQueueAccent(EdgeDockTabRole.Captions),
-                bodyFont,
-                false);
-            if (recordHitTargets)
-            {
-                this.hitTargets.Add(new CaptionsHitTarget { Bounds = collapseBounds, Action = CaptionsHitAction.LiveCaptionsCollapse });
-            }
-        }
-
-        if (showLinesLabel)
-        {
-            using (SolidBrush labelBrush = new SolidBrush(DesignTokens.Colors.GlyphMuted))
-            using (StringFormat near = CreateFormat(StringAlignment.Near))
-            {
-                g.DrawString(
-                    linesLabel,
-                    labelFont,
-                    labelBrush,
-                    new Rectangle(resetBounds.Right + groupGap, bounds.Top, linesLabelWidth, bounds.Height),
-                    near);
-            }
-        }
-
-        DrawStepper(
-            g,
-            bounds.Right - stepperWidth,
-            bounds.Top,
-            bounds.Height,
-            settledText,
-            monoFont,
-            glyphFont,
-            false,
-            recordHitTargets,
-            CaptionsHitAction.SettledLinesMinus,
-            CaptionsHitAction.SettledLinesPlus);
-
-        using (Pen separatorPen = new Pen(DesignTokens.WithAlpha(DesignTokens.Colors.Border, 140), Math.Max(1.0f, this.LayerScale)))
-        {
-            int separatorX = stripLeft - groupGap / 2;
-            g.DrawLine(separatorPen, separatorX, bounds.Top + S(2), separatorX, bounds.Bottom - S(2));
-        }
-
-        int x = bounds.Left + (showArticleLabel ? articleLabelWidth : 0);
-
         // Up walks back through the article, down returns toward the live tail -- the same direction
         // the text itself scrolls, so the arrows mean what they look like.
+        int x = bounds.Left;
         Rectangle pageUpBounds = new Rectangle(x, bounds.Top, pageWidth, bounds.Height);
         bool canPageUp = this.articlePageBack < this.articleMaxPageBack;
         DrawToolbarButton(g, pageUpBounds, "▲", DesignTokens.Colors.Border, bodyFont, !canPageUp);
@@ -982,24 +1182,29 @@ internal sealed partial class CaptionsBoardForm
             g.DrawString(pageText, monoFont, pageBrush, new Rectangle(x, bounds.Top, pageTextWidth, bounds.Height), centered);
         }
 
-        x += pageTextWidth + groupGap;
-        Rectangle exportBounds = new Rectangle(x, bounds.Top, exportWidth, bounds.Height);
-        DrawToolbarButton(g, exportBounds, "导出", DesignTokens.Colors.Border, bodyFont, false);
-        if (recordHitTargets)
+        // 导出 and 清除 are pinned to the right edge: they act on the whole article rather than on the
+        // page the two arrows walk through, and keeping them apart from the arrows is what stops a
+        // miss-click on 清除 while paging.
+        Rectangle clearBounds = new Rectangle(bounds.Right - clearWidth, bounds.Top, clearWidth, bounds.Height);
+        Rectangle exportBounds = new Rectangle(clearBounds.Left - gap - exportWidth, bounds.Top, exportWidth, bounds.Height);
+        if (exportBounds.Left > x + pageTextWidth + groupGap)
         {
-            this.hitTargets.Add(new CaptionsHitTarget { Bounds = exportBounds, Action = CaptionsHitAction.ArticleExport });
-        }
+            DrawToolbarButton(g, exportBounds, "导出", DesignTokens.Colors.Border, bodyFont, false);
+            if (recordHitTargets)
+            {
+                this.hitTargets.Add(new CaptionsHitTarget { Bounds = exportBounds, Action = CaptionsHitAction.ArticleExport });
+            }
 
-        x = exportBounds.Right + gap;
-        // An armed clear says so on the button itself, not only in the status strip: the button is
-        // where the next click is going to land.
-        Rectangle clearBounds = new Rectangle(x, bounds.Top, clearWidth, bounds.Height);
-        DrawToolbarButton(g, clearBounds, clearLabel, DesignTokens.Colors.Danger, bodyFont, false);
-        if (recordHitTargets)
-        {
-            this.hitTargets.Add(new CaptionsHitTarget { Bounds = clearBounds, Action = CaptionsHitAction.ArticleClear });
+            // An armed clear says so on the button itself, not only in the status strip: the button
+            // is where the next click is going to land.
+            DrawToolbarButton(g, clearBounds, clearLabel, DesignTokens.Colors.Danger, bodyFont, false);
+            if (recordHitTargets)
+            {
+                this.hitTargets.Add(new CaptionsHitTarget { Bounds = clearBounds, Action = CaptionsHitAction.ArticleClear });
+            }
         }
     }
+
 
     // A button whose label never changes because it shows a standing on/off preference: filled and
     // accented while on, plain while off. DrawToolbarButton cannot express this -- its only variable
@@ -1276,26 +1481,21 @@ internal sealed partial class CaptionsBoardForm
         using (Graphics g = Graphics.FromImage(bitmap))
         {
             form.Size = new Size(logicalWidth, logicalHeight);
-            // Every service down, so all four status-strip start actions are registered in the same
-            // frame: that is the only state in which the full interactive surface of this board is
-            // drawn at once, and therefore the only state that can prove nothing overlaps.
-            using(var menu=form.BuildOperationsMenu(new BridgeSnapshot{output_mode="auto",diagnostic_code="standby",compression_recent_sentences=5,context_compression_supported=true,context_compression=true,context_compression_state="摘要就绪",context_format="source",context_aware=true,context_pairs=64,context_usage_known=true,context_available=64,context_used=12,context_budget_limited=true}))
-            {
-                foreach(string key in new[]{"context_compression:false","compression_state","context_format:source","context_format:translation","context_format:bilingual","context_usage","new_topic:","toggle_hidden:","article:","output_mode:both","recent_sentences:5","opacity_percent:25","idle_hide_seconds:0","monitor:","settings_page:glossary","settings_page:shortcuts","retry:","reconnect_capture:","settings:"})
-                    if(menu.Items.Find(key,true).Length==0)throw new InvalidOperationException("Caption operation menu missing "+key);
-                if(!((ToolStripMenuItem)menu.Items.Find("context_format:source",true)[0]).Checked||!menu.Items.Find("context_usage",true)[0].Text.Contains("12 / 可用 64")||!menu.Items.Find("context_usage",true)[0].Text.Contains("长度预算截断"))throw new InvalidOperationException("Context mode/usage menu projection failed");
-                if(!menu.Items.Find("compression_state",true)[0].Text.Contains("最多 5 句")||menu.Items.Find("settings_page:advanced",true).Length==0)throw new InvalidOperationException("Custom compression settings menu projection failed");
-            }
+            // Every service down, so both status-strip start actions are registered in the same
+            // frame: that is the densest interactive frame this board draws, and therefore the only
+            // state that can prove nothing overlaps.
             form.snapshot = CreateAllServicesDownFixtureSnapshot();
             // A seeded article is part of the densest frame: with nothing to page through, the two
             // paging buttons are inert and would not be checked for overlap at all.
             form.articleFixture = CreateArticleFixture(40);
-            form.DrawBoard(g, true);
-            form.articlePageBack = 1;
-            form.DrawBoard(g, true);
 
-            CaptionsHitAction[] required =
+            // Page one. Every control that is not the article's own lives here now, including the
+            // eight rows that used to be buried in the 字幕操作 dropdown.
+            form.activePage = CaptionsBoardPage.Settings;
+            form.DrawBoard(g, true);
+            CaptionsHitAction[] settingsRequired =
             {
+                CaptionsHitAction.PageArticle,
                 CaptionsHitAction.ContextAwareToggle,
                 CaptionsHitAction.NumContextsMinus,
                 CaptionsHitAction.NumContextsPlus,
@@ -1304,60 +1504,90 @@ internal sealed partial class CaptionsBoardForm
                 CaptionsHitAction.Close,
                 CaptionsHitAction.GenieXStart,
                 CaptionsHitAction.LiveCaptionsStart,
-                CaptionsHitAction.TranslatorSettings,
                 CaptionsHitAction.CaptionLanguageSet,
-                CaptionsHitAction.ArticleExport,
-                CaptionsHitAction.ArticleClear,
                 CaptionsHitAction.SettledLinesMinus,
                 CaptionsHitAction.SettledLinesPlus,
                 CaptionsHitAction.OverlayEditToggle,
                 CaptionsHitAction.OverlayReset,
                 CaptionsHitAction.OverlayDisplayToggle,
                 CaptionsHitAction.OverlayHoverAutoHideToggle,
+                CaptionsHitAction.LiveCaptionsCollapse,
+                CaptionsHitAction.NewTopic,
+                CaptionsHitAction.ToggleTemporarilyHidden,
+                CaptionsHitAction.OpenGlossaryPage,
+                CaptionsHitAction.OpenShortcutsPage,
+                CaptionsHitAction.OpenTranslatorSettings,
+                CaptionsHitAction.RetryTranslation,
+                CaptionsHitAction.ReconnectCapture,
+            };
+            VerifyPageHitTargets(form, settingsRequired, "settings");
+
+            // Page two. The article keeps its own paging/export/clear controls and nothing else.
+            form.activePage = CaptionsBoardPage.Article;
+            form.DrawBoard(g, true);
+            form.articlePageBack = 1;
+            form.DrawBoard(g, true);
+            CaptionsHitAction[] articleRequired =
+            {
+                CaptionsHitAction.PageSettings,
                 CaptionsHitAction.ArticlePageUp,
                 CaptionsHitAction.ArticlePageDown,
-                CaptionsHitAction.LiveCaptionsCollapse
+                CaptionsHitAction.ArticleExport,
+                CaptionsHitAction.ArticleClear,
+                CaptionsHitAction.ToggleRunning,
+                CaptionsHitAction.Close,
             };
+            VerifyPageHitTargets(form, articleRequired, "article");
 
-            for (int i = 0; i < required.Length; i++)
-            {
-                if (form.FindHitTarget(required[i]) == Rectangle.Empty)
-                {
-                    throw new InvalidOperationException("Captions board layout self-test failed: missing hit target " + required[i]);
-                }
-            }
-
-            for (int i = 0; i < form.hitTargets.Count; i++)
-            {
-                Rectangle a = form.hitTargets[i].Bounds;
-                if (a.Width <= 0 || a.Height <= 0)
-                {
-                    throw new InvalidOperationException("Captions board layout self-test failed: zero-area hit target " + form.hitTargets[i].Action);
-                }
-
-                for (int j = i + 1; j < form.hitTargets.Count; j++)
-                {
-                    if (a.IntersectsWith(form.hitTargets[j].Bounds))
-                    {
-                        throw new InvalidOperationException(
-                            "Captions board layout self-test failed: overlapping hit targets " +
-                            form.hitTargets[i].Action + " / " + form.hitTargets[j].Action);
-                    }
-                }
-            }
-
-            // The failure alert strip must take zero height (not merely be invisible) when there is
-            // no recent failure, so the section label/history area below it are not pushed down for
-            // nothing.
+            // The settings rows must survive the failure strip appearing: it takes 32px off the page,
+            // and the nine rows are expected to absorb that by getting shorter rather than by
+            // dropping a control.
+            form.activePage = CaptionsBoardPage.Settings;
+            form.DrawBoard(g, true);
+            int hitTargetCountWithAlert = form.hitTargets.Count;
             TranslatorControlSnapshot noFailure = CreateAllServicesDownFixtureSnapshot();
             noFailure.RecentHistory[0].IsError = false;
             noFailure.RecentHistory[0].TranslatedText = "ok";
             form.snapshot = noFailure;
-            int hitTargetCountWithoutAlert = form.hitTargets.Count;
             form.DrawBoard(g, true);
-            if (form.hitTargets.Count != hitTargetCountWithoutAlert)
+            if (form.hitTargets.Count != hitTargetCountWithAlert)
             {
-                throw new InvalidOperationException("Captions board layout self-test failed: alert strip presence changed toolbar hit target count.");
+                throw new InvalidOperationException("Captions board layout self-test failed: alert strip presence changed the settings page's hit target count.");
+            }
+        }
+    }
+
+    // Both pages are checked the same way: everything the page promises is reachable, every target
+    // has real area, and no two overlap -- the hit test resolves by registration order, so an
+    // overlap would silently hand a click to whichever control happened to be drawn first.
+    private static void VerifyPageHitTargets(CaptionsBoardForm form, CaptionsHitAction[] required, string page)
+    {
+        for (int i = 0; i < required.Length; i++)
+        {
+            if (form.FindHitTarget(required[i]) == Rectangle.Empty)
+            {
+                throw new InvalidOperationException(
+                    "Captions board layout self-test failed: missing hit target " + required[i] + " on the " + page + " page");
+            }
+        }
+
+        for (int i = 0; i < form.hitTargets.Count; i++)
+        {
+            Rectangle a = form.hitTargets[i].Bounds;
+            if (a.Width <= 0 || a.Height <= 0)
+            {
+                throw new InvalidOperationException(
+                    "Captions board layout self-test failed: zero-area hit target " + form.hitTargets[i].Action + " on the " + page + " page");
+            }
+
+            for (int j = i + 1; j < form.hitTargets.Count; j++)
+            {
+                if (a.IntersectsWith(form.hitTargets[j].Bounds))
+                {
+                    throw new InvalidOperationException(
+                        "Captions board layout self-test failed: overlapping hit targets " +
+                        form.hitTargets[i].Action + " / " + form.hitTargets[j].Action + " on the " + page + " page");
+                }
             }
         }
     }
@@ -1540,6 +1770,9 @@ internal sealed partial class CaptionsBoardForm
         {
             form.Size = new Size(logicalWidth, logicalHeight);
             form.snapshot = CreateFixtureSnapshot();
+            // Paging only exists on the article page; the board itself opens on settings, where
+            // DrawArticle never runs.
+            form.activePage = CaptionsBoardPage.Article;
 
             form.DrawBoard(g, true);
             if (form.lastDrawnArticleLineCount != 0 || form.articleMaxPageBack != 0)
