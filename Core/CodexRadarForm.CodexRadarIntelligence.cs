@@ -8,9 +8,9 @@ using System.Web.Script.Serialization;
 internal sealed partial class CodexRadarForm
 {
     private const string CodexRadarIntelligenceMetricsUrl =
-        "https://codexradar.com/api/intelligence-efficiency-metrics";
+        "https://codexradar.com/data/intelligence-efficiency.json";
     private const string CodexRadarInsightsUrl =
-        "https://codexradar.com/api/radar-insights";
+        "https://api.codexradar.com/api/v1/radar-insights";
     private const string CodexRadarArithmeticRecommendationMode =
         "comprehensive_arithmetic_mean";
     private const string CodexRadarWeightedRecommendationMode =
@@ -38,16 +38,17 @@ internal sealed partial class CodexRadarForm
             return false;
         }
 
-        string insightsContent;
-        if (!TryReadCodexRadarUrlText(
-                AddCacheBuster(CodexRadarInsightsUrl),
-                "application/json,text/plain,*/*",
-                out insightsContent,
-                out health,
-                cancellationToken))
-        {
-            return false;
-        }
+        string insightsContent = string.Empty;
+        ServiceHealthState insightsHealth;
+        // The website now publishes benchmark IQ directly in the schema-3 efficiency cache.
+        // radar-insights became an independent recommendation/alert feed, so its temporary
+        // failure or newer optional shape must not suppress otherwise valid IQ points.
+        TryReadCodexRadarUrlText(
+            AddCacheBuster(CodexRadarInsightsUrl),
+            "application/json,text/plain,*/*",
+            out insightsContent,
+            out insightsHealth,
+            cancellationToken);
 
         if (!TryParseCodexRadarIntelligenceStatus(
                 metricsContent,
@@ -77,7 +78,7 @@ internal sealed partial class CodexRadarForm
     {
         snapshot = null;
         catalogUpdate = null;
-        if (string.IsNullOrWhiteSpace(metricsContent) || string.IsNullOrWhiteSpace(insightsContent))
+        if (string.IsNullOrWhiteSpace(metricsContent))
         {
             return false;
         }
@@ -88,11 +89,22 @@ internal sealed partial class CodexRadarForm
                 BoundedHttpTextReader.PublicJsonMaxBytes);
             Dictionary<string, object> metricsRoot =
                 serializer.DeserializeObject(metricsContent) as Dictionary<string, object>;
-            Dictionary<string, object> insightsRoot =
-                serializer.DeserializeObject(insightsContent) as Dictionary<string, object>;
-            if (!HasCodexRadarIntelligenceSchema(metricsRoot, 3) ||
-                !HasCodexRadarIntelligenceSchema(insightsRoot, 1) ||
-                !IsSupportedCodexRadarRecommendationMode(insightsRoot))
+            Dictionary<string, object> insightsRoot = null;
+            if (!string.IsNullOrWhiteSpace(insightsContent))
+            {
+                try
+                {
+                    insightsRoot =
+                        serializer.DeserializeObject(insightsContent) as Dictionary<string, object>;
+                }
+                catch
+                {
+                    // The optional scenario feed is not an IQ dependency. Treat an independently
+                    // deployed or temporarily malformed response like an unavailable side feed.
+                    insightsRoot = null;
+                }
+            }
+            if (!HasCodexRadarIntelligenceSchema(metricsRoot, 3))
             {
                 return false;
             }
@@ -101,7 +113,7 @@ internal sealed partial class CodexRadarForm
                 GetQuotaObjectsFromArray(metricsRoot, "points");
             List<Dictionary<string, object>> comprehensivePoints =
                 GetQuotaObjectsFromArray(insightsRoot, "comprehensive_points");
-            if (metricPoints.Count == 0 || comprehensivePoints.Count == 0)
+            if (metricPoints.Count == 0)
             {
                 return false;
             }
@@ -111,6 +123,11 @@ internal sealed partial class CodexRadarForm
             for (int i = 0; i < metricPoints.Count; i++)
             {
                 Dictionary<string, object> metric = metricPoints[i];
+                if (!IsCodexRadarCodexIntelligencePoint(metric))
+                {
+                    continue;
+                }
+
                 string key = GetCodexRadarIntelligencePointKey(metric);
                 if (key.Length == 0 || metricsByKey.ContainsKey(key))
                 {
@@ -120,40 +137,91 @@ internal sealed partial class CodexRadarForm
                 metricsByKey[key] = metric;
             }
 
+            if (metricsByKey.Count == 0)
+            {
+                return false;
+            }
+
             DateTime sourceUpdatedLocal;
-            if (!TryGetCodexRadarIntelligenceSourceTime(insightsRoot, out sourceUpdatedLocal))
+            if (!TryGetCodexRadarIntelligenceSourceTime(metricsRoot, out sourceUpdatedLocal) &&
+                !TryGetCodexRadarIntelligenceSourceTime(insightsRoot, out sourceUpdatedLocal))
             {
                 return false;
             }
 
             List<KeyValuePair<string, Dictionary<string, object>>> combined =
                 new List<KeyValuePair<string, Dictionary<string, object>>>();
-            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < comprehensivePoints.Count; i++)
+            bool hasDeclaredComprehensivePoints = comprehensivePoints.Count > 0;
+            if (hasDeclaredComprehensivePoints &&
+                (!HasCodexRadarIntelligenceSchema(insightsRoot, 1) ||
+                 !IsSupportedCodexRadarRecommendationMode(insightsRoot)))
             {
-                Dictionary<string, object> comprehensive = comprehensivePoints[i];
-                string key = GetCodexRadarIntelligencePointKey(comprehensive);
-                Dictionary<string, object> metric;
-                if (key.Length == 0 || seen.Contains(key) ||
-                    !metricsByKey.TryGetValue(key, out metric))
-                {
-                    return false;
-                }
-
-                Dictionary<string, object> node = BuildCodexRadarIntelligenceModelNode(
-                    comprehensive,
-                    metric,
-                    sourceUpdatedLocal);
-                if (node == null)
-                {
-                    return false;
-                }
-
-                seen.Add(key);
-                combined.Add(new KeyValuePair<string, Dictionary<string, object>>(key, node));
+                // A payload that still declares the legacy aggregate must keep its reviewed
+                // algorithm contract. Unknown aggregation semantics are not interchangeable.
+                return false;
             }
 
-            if (combined.Count != comprehensivePoints.Count)
+            bool hasLegacyComprehensivePoints = hasDeclaredComprehensivePoints;
+            if (hasLegacyComprehensivePoints)
+            {
+                HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < comprehensivePoints.Count; i++)
+                {
+                    Dictionary<string, object> comprehensive = comprehensivePoints[i];
+                    string key = GetCodexRadarIntelligencePointKey(comprehensive);
+                    Dictionary<string, object> metric;
+                    if (key.Length == 0 || seen.Contains(key) ||
+                        !metricsByKey.TryGetValue(key, out metric))
+                    {
+                        return false;
+                    }
+
+                    Dictionary<string, object> node = BuildCodexRadarIntelligenceModelNode(
+                        comprehensive,
+                        metric,
+                        sourceUpdatedLocal);
+                    if (node == null)
+                    {
+                        return false;
+                    }
+
+                    seen.Add(key);
+                    combined.Add(new KeyValuePair<string, Dictionary<string, object>>(key, node));
+                }
+
+                if (combined.Count != comprehensivePoints.Count)
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                // Current RadarBench v1 publishes the displayed IQ in points[].iq. Keep the old
+                // comprehensive-points adapter above for compatibility, but do not let the now
+                // unrelated scenario-insights payload block this authoritative benchmark feed.
+                for (int i = 0; i < metricPoints.Count; i++)
+                {
+                    Dictionary<string, object> metric = metricPoints[i];
+                    if (!IsCodexRadarCodexIntelligencePoint(metric))
+                    {
+                        continue;
+                    }
+
+                    string key = GetCodexRadarIntelligencePointKey(metric);
+                    Dictionary<string, object> node = BuildCodexRadarIntelligenceModelNode(
+                        metric,
+                        metric,
+                        sourceUpdatedLocal);
+                    if (key.Length == 0 || node == null)
+                    {
+                        return false;
+                    }
+
+                    combined.Add(new KeyValuePair<string, Dictionary<string, object>>(key, node));
+                }
+            }
+
+            if (combined.Count == 0)
             {
                 return false;
             }
@@ -238,6 +306,21 @@ internal sealed partial class CodexRadarForm
                 string.Empty);
     }
 
+    private static bool IsCodexRadarCodexIntelligencePoint(Dictionary<string, object> point)
+    {
+        string key = GetCodexRadarIntelligencePointKey(point);
+        if (!key.StartsWith("gpt_", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string harness = GetQuotaString(point, "harness").Trim();
+        return harness.Length == 0 ||
+            string.Equals(harness, "codex", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(harness, "openai-codex", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(harness, "openai_codex", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool TryGetCodexRadarIntelligenceSourceTime(
         Dictionary<string, object> root,
         out DateTime sourceUpdatedLocal)
@@ -247,7 +330,8 @@ internal sealed partial class CodexRadarForm
         {
             "software_source_updated_at",
             "visual_source_updated_at",
-            "source_updated_at"
+            "source_updated_at",
+            "updated_at"
         };
         for (int i = 0; i < keys.Length; i++)
         {
@@ -298,7 +382,13 @@ internal sealed partial class CodexRadarForm
             node["passed"] = Math.Max(0.0, passed);
         }
 
-        if (TryGetQuotaNumber(metric, "total", out total) && total > 0.0)
+        if ((!TryGetQuotaNumber(metric, "total", out total) || total <= 0.0) &&
+            !TryGetQuotaNumber(metric, "valid_tasks", out total))
+        {
+            total = 0.0;
+        }
+
+        if (total > 0.0)
         {
             node["valid_tasks"] = total;
         }
@@ -370,14 +460,15 @@ internal sealed partial class CodexRadarForm
         AppendProbeTransportLine(builder, metrics);
         builder.Append("  insights ");
         AppendProbeTransportLine(builder, insights);
-        if (metrics.TransportSucceeded && metrics.StatusCode >= 200 && metrics.StatusCode < 300 &&
-            insights.TransportSucceeded && insights.StatusCode >= 200 && insights.StatusCode < 300)
+        if (metrics.TransportSucceeded && metrics.StatusCode >= 200 && metrics.StatusCode < 300)
         {
             CodexRadarSnapshot parsed;
             CodexRadarModelCatalogUpdate ignored;
             bool success = TryParseCodexRadarIntelligenceStatus(
                 metrics.Content,
-                insights.Content,
+                insights.TransportSucceeded && insights.StatusCode >= 200 && insights.StatusCode < 300
+                    ? insights.Content
+                    : string.Empty,
                 modelKey,
                 false,
                 out parsed,
@@ -492,6 +583,35 @@ internal sealed partial class CodexRadarForm
                 out update))
         {
             throw new InvalidOperationException("Codex Radar intelligence adapter accepted an unknown recommendation mode.");
+        }
+
+        string currentMetrics =
+            "{\"schema\":3,\"source_updated_at\":\"2026-10-07T16:00:00+08:00\",\"points\":[" +
+            "{\"model\":\"gpt-6.1-sol\",\"effort\":\"medium\",\"passed\":83,\"valid_tasks\":112,\"iq\":118.75," +
+            "\"average_price_usd\":1.75,\"average_minutes\":7.5,\"average_total_tokens\":900000}," +
+            "{\"model\":\"gpt-6-astra\",\"effort\":\"high\",\"passed\":79,\"valid_tasks\":112,\"iq\":113.5}]}";
+        string currentInsights =
+            "{\"schema\":1,\"recommendations\":[],\"alerts\":[]}";
+        if (!TryParseCodexRadarIntelligenceStatus(
+                currentMetrics,
+                currentInsights,
+                "gpt_61_sol_medium",
+                false,
+                out snapshot,
+                out update) ||
+            snapshot == null ||
+            !snapshot.ModelIqKnown ||
+            snapshot.ModelIqPassRatePercent != 119 ||
+            snapshot.ModelIqPassed != 83 ||
+            snapshot.ModelIqValidTasks != 112 ||
+            snapshot.CodexIqModels.Count != 2 ||
+            !string.Equals(snapshot.CodexIqModels[0].Key, "gpt_61_sol_medium", StringComparison.Ordinal) ||
+            !snapshot.CodexIqModels[0].Current ||
+            snapshot.ModelIqSourceUpdatedAtLocal.ToUniversalTime() !=
+                new DateTime(2026, 10, 7, 8, 0, 0, DateTimeKind.Utc))
+        {
+            throw new InvalidOperationException(
+                "Codex Radar current schema-3 IQ cache adapter self-test failed.");
         }
     }
 }

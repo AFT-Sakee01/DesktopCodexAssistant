@@ -1,6 +1,6 @@
 # Codex / Claude Radar 数据所有者架构
 
-适用版本：2.0.1.07
+适用版本：2.0.1.16
 
 本文说明 `CodexRadarForm` 作为永久 headless owner 时的 Codex 公共 Radar、Codex/Claude 官方额度、服务健康、任务状态和只读投影。
 
@@ -106,7 +106,7 @@ family 选择只影响 provider 调度优先级和相关服务语义，不决定
 
 ## 6. Codex 公共 Radar 与模型目录
 
-只有 Codex family 读取公共 Radar 数据与模型目录。`/api/radar-insights` schema 1 的 `comprehensive_points` 是综合 IQ 权威来源，adapter 接受网站已发布且保持同一 points 契约的 `comprehensive_arithmetic_mean` 与 `comprehensive_weighted_mean`，未知算法仍拒绝整批；`/api/intelligence-efficiency-metrics` schema 3 为同模型补充工程通过数、任务数、平均成本、平均耗时和平均 token。adapter 按 `model + effort` 原子配对并把平均 token 转为既有投影所需的总量，任一重复键、缺项或 schema 不匹配即拒绝整批。综合 IQ 覆盖 `current.json` 兼容快照时，模型值、完整目录及 `ModelIqSourceUpdatedAtLocal` 必须作为同一来源一起复制，不能让新 Astra 数据沿用旧批次时间。`current.json` schema 2 继续负责速蹬窗口、RSS 地址和兼容性 IQ 回退；内容签名未变化时保留 source timestamp，fetch timestamp 不能伪造新批次。首页 HTML 只允许补结构化数据缺少的速蹬窗口，以及首页“重置雷达”区成对发布的“发重置卡/硬重置”状态、短结论和更新时间；这些字段有界解析、缓存并保留最多 7 天，TTL 必须按上游判断时间计算，不能由后续 IQ 抓取续期。首页撤下该区块或时间缺失、过期时清空两行并显示官网暂无判断，不能继续展示历史结论。完整综合模型目录才能推进模型缺失计数，部分损坏数据只能补充已见模型，不能证明其它模型消失。
+只有 Codex family 读取公共 Radar 数据与模型目录。当前权威 IQ 源是 `https://codexradar.com/data/intelligence-efficiency.json`：adapter 只接受 schema 3，并直接读取 Codex `points[].iq`、`passed`、`valid_tasks`、平均成本、平均耗时与平均 token；平均 token 在边界换算为既有投影所需总量。`https://api.codexradar.com/api/v1/radar-insights` 已是独立场景建议/告警 feed，其失败、可选字段或新版形状不得压掉有效 IQ；若它仍提供旧 schema 1 `comprehensive_points`，则仅兼容已审查的 `comprehensive_arithmetic_mean` / `comprehensive_weighted_mean`，未知聚合算法仍拒绝该批。综合 IQ 覆盖 `current.json` 兼容快照时，模型值、完整目录及 `ModelIqSourceUpdatedAtLocal` 必须作为同一来源一起复制，不能让新 GPT-6.1 Sol / Astra 数据沿用旧批次时间。`current.json` schema 2 继续负责速蹬窗口、RSS 地址和兼容性 IQ 回退；内容签名未变化时保留 source timestamp，fetch timestamp 不能伪造新批次。首页 HTML 只允许补结构化数据缺少的速蹬窗口、当前可见模型名、带“真实发布时间”的“已确认重置”，以及仍存在的“发重置卡/硬重置”成对状态、短结论和更新时间；确认帖时间是北京时间的官网确认标记，不冒充每个账户的实际到账时间。旧成对判断有界解析、缓存并保留最多 7 天，TTL 必须按上游判断时间计算，不能由后续 IQ 抓取续期；区块撤下、时间缺失或过期时清空两行并显示官网暂无判断。完整 schema-3 模型目录才能推进模型缺失计数，首页可见模型只补充已见项，不能证明其它模型消失。
 
 分布式 Radar 的 `comparisons` 键可能附加 `_distributed` 等来源后缀。适配器先尝试精确键，再根据节点自身的 model 与 reasoning effort 生成稳定模型键；只有唯一匹配才接受，重复歧义时 fail closed。看板的 `Current` 标记跟随用户选择的稳定模型键，而不是固定跟随 `latest` 根节点。上游 `recent_days` ISO 时间戳按秒保留并以本地 ISO 秒精度写入缓存，旧版 `yyyy-MM-dd-am/pm` 历史仍可读取；来源任务数使用 10000 的防御上限，不再受手动校验设置的 100 条上限截断。
 
@@ -166,13 +166,13 @@ CLD tile 的固定模型标签为 `Claude`，紧凑标题为 `CLD`；额度与�
 
 ### 7.7 公共 Radar 重置事件与额外重置提醒
 
-公共 Radar 的 RSS 重置事件是**账户无关**的全局信号，所以它的去重状态与重置保护窗口挂在 `RadarFamilyRuntimeState.Protection`（family 级），不在按账户换出换入的 `QuotaRuntimeState` 内。`LoadQuotaResetState()` 在构造期从 `quota-reset-state.ini` 恢复 `LastRadarResetEventId` / `LastRadarResetEventUtc` / `LastRadarProtectedResetEventId`，这份状态必须跨越每一次账户换轨存活——它一旦被换轨丢弃，重启就等同于冷启动。
+公共 Radar 的 RSS 或首页“已确认重置”事件是**账户无关**的全局信号，所以它的去重状态与重置保护窗口挂在 `RadarFamilyRuntimeState.Protection`（family 级），不在按账户换出换入的 `QuotaRuntimeState` 内。首页事件只采用带标签的北京时间确认帖时间，并生成稳定 ID；它证明官网完成确认，不声称是每个账户的实际到账时刻。`LoadQuotaResetState()` 在构造期从 `quota-reset-state.ini` 恢复 `LastRadarResetEventId` / `LastRadarResetEventUtc` / `LastRadarProtectedResetEventId`，这份状态必须跨越每一次账户换轨存活——它一旦被换轨丢弃，重启就等同于冷启动。
 
 `IsNewRadarResetEvent()` 是唯一判定入口，纯函数、可测：
 
 - 事件 key 等于 `LastRadarProtectedResetEventId` 时一律不再触发，这是最强的去重信号。
 - `newerThanKnownEvent` 只在**已有**上一次事件时间时才成立。没有历史时间时任何时间戳都“新于 `DateTime.MinValue`”，冷启动必须改走新鲜度判断。
-- 冷启动只接受 `RadarResetEventFreshnessHours = 36` 小时内的事件；RSS 条目长期保留，数月前的旧条目不构成“刚发生过重置”的证据。
+- 冷启动只接受 `RadarResetEventFreshnessHours = 36` 小时内的事件；RSS 条目或首页确认帖可能长期保留，旧事件不构成“刚发生过重置”的证据。
 - 同 id 但从未保护成功（活化被打断）时，只在仍新鲜的窗口内重试。
 - 只有 id、没有时间的事件仍可触发一次，之后按 id 去重。
 

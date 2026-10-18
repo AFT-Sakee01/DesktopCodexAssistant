@@ -312,7 +312,7 @@ internal sealed partial class CodexIqBoardForm
             using (StringFormat center = CreateFormat(StringAlignment.Center, StringTrimming.EllipsisCharacter))
             {
                 center.LineAlignment = StringAlignment.Center;
-                g.DrawString("正在等待 codexradar.com/current.json 的模型比较数据", smallFont, muted, plot, center);
+                g.DrawString("正在等待 CodexRadar 公共 IQ 数据", smallFont, muted, plot, center);
             }
 
             return;

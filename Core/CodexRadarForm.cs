@@ -4757,8 +4757,8 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                     snapshot.CheckedAtKnown = intelligenceSnapshot.CheckedAtKnown;
                 }
 
-                // current.json still owns reset-window state, while the website's current
-                // comprehensive-IQ endpoints now own model scores and efficiency inputs.
+                // current.json remains a compatibility source for reset-window state, while the
+                // website's schema-3 benchmark cache owns model scores and efficiency inputs.
                 CopyCodexModelIqSnapshot(snapshot, intelligenceSnapshot);
                 catalogUpdate = MergeCodexRadarModelCatalogUpdates(
                     catalogUpdate,
@@ -4785,8 +4785,8 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                     snapshot = CodexRadarSnapshot.CreateDefault();
                 }
 
-                // Homepage HTML is not an IQ source. It may only fill speed-window and Reset Radar
-                // judgement fields which remained unknown after the schema-checked JSON adapter.
+                // Homepage HTML is not an IQ source. It may only fill speed-window, confirmed-reset
+                // event, and legacy Reset Radar judgement fields left unknown by JSON adapters.
                 bool fallbackContributed = FillUnknownCodexRadarFields(snapshot, htmlSnapshot);
                 catalogUpdate = MergeCodexRadarModelCatalogUpdates(catalogUpdate, htmlCatalogUpdate);
                 parsed = parsed || fallbackContributed;
@@ -4804,7 +4804,10 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             return false;
         }
 
-        readHealth.ResetFailure = snapshot != null && snapshot.ResetRadarKnown && snapshot.SpeedWindowKnown ? null : "MISSING";
+        readHealth.ResetFailure = snapshot != null &&
+            (snapshot.ResetRadarKnown || snapshot.ResetEventKnown)
+                ? null
+                : "MISSING";
         ExpireCodexRadarResetJudgementIfStale(snapshot, DateTime.Now);
         health = GetCodexRadarSnapshotHealth(snapshot);
         return true;
@@ -4853,6 +4856,20 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         if (!target.ResetRadarKnown && fallback.ResetRadarKnown)
         {
             CopyCodexRadarResetJudgementSnapshot(target, fallback);
+            contributed = true;
+        }
+
+        bool fallbackResetEventIsNewer = fallback.ResetEventKnown &&
+            fallback.ResetEventUtc != DateTime.MinValue &&
+            (!target.ResetEventKnown ||
+             target.ResetEventUtc == DateTime.MinValue ||
+             fallback.ResetEventUtc > target.ResetEventUtc);
+        if (fallback.ResetEventKnown && (!target.ResetEventKnown || fallbackResetEventIsNewer))
+        {
+            target.ResetEventKnown = true;
+            target.ResetEventId = fallback.ResetEventId;
+            target.ResetEventTitle = fallback.ResetEventTitle;
+            target.ResetEventUtc = fallback.ResetEventUtc;
             contributed = true;
         }
 
@@ -4975,9 +4992,10 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         candidate.FetchedAtKnown = true;
         ApplyCodexRadarHtmlWindowStatus(content, candidate);
         ApplyCodexRadarHtmlResetJudgement(content, candidate);
+        ApplyCodexRadarHtmlResetEvent(content, candidate);
 
         // Dynamic placeholders and decorative HTML must not be reported as usable fallback data.
-        if (!candidate.SpeedWindowKnown && !candidate.ResetRadarKnown)
+        if (!candidate.SpeedWindowKnown && !candidate.ResetRadarKnown && !candidate.ResetEventKnown)
         {
             return false;
         }
@@ -5243,6 +5261,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         {
             builder.AppendLine("  speed_window_parse=" + (fallback.SpeedWindowKnown ? "ok" : "missing"));
             builder.AppendLine("  reset_radar_parse=" + (fallback.ResetRadarKnown ? "ok" : "missing"));
+            builder.AppendLine("  confirmed_reset_parse=" + (fallback.ResetEventKnown ? "ok" : "missing"));
         }
 
         return builder.ToString().TrimEnd();
@@ -5822,6 +5841,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             snapshot.CheckedAtKnown = true;
             ApplyCodexRadarHtmlWindowStatus(content, snapshot);
             ApplyCodexRadarHtmlResetJudgement(content, snapshot);
+            ApplyCodexRadarHtmlResetEvent(content, snapshot);
             snapshot.ModelIqRefreshedAtLocal = DateTime.Now;
             snapshot.ModelIqRefreshedAtKnown = true;
             snapshot.ModelIqRefreshSucceeded = true;
@@ -6069,6 +6089,72 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                 snapshot.ResetRadarUpdatedAtKnown = true;
             }
         }
+    }
+
+    private static void ApplyCodexRadarHtmlResetEvent(string content, CodexRadarSnapshot snapshot)
+    {
+        if (snapshot == null || string.IsNullOrWhiteSpace(content))
+        {
+            return;
+        }
+
+        // The current homepage publishes confirmed resets as prose instead of the removed paired
+        // reset-judgement cards. Parse only the bounded sequence and its explicitly labelled
+        // Beijing post time; that time is a confirmation marker, not a per-account arrival time.
+        string visibleText = Regex.Replace(content, "<[^>]+>", " ");
+        visibleText = WebUtility.HtmlDecode(visibleText);
+        visibleText = Regex.Replace(visibleText, "\\s+", " ").Trim();
+        MatchCollection events = Regex.Matches(
+            visibleText,
+            "已确认重置\\s*·?\\s*Day\\s*(\\d+).{0,1200}?重置已完成.{0,800}?真实发布时间.{0,200}?(\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}:\\d{2})",
+            RegexOptions.IgnoreCase);
+        DateTime newestUtc = DateTime.MinValue;
+        int newestDay = 0;
+        for (int i = 0; i < events.Count; i++)
+        {
+            int day;
+            DateTime beijingPost;
+            if (!int.TryParse(events[i].Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out day) ||
+                !DateTime.TryParseExact(
+                    events[i].Groups[2].Value,
+                    "yyyy-MM-dd HH:mm:ss",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out beijingPost))
+            {
+                continue;
+            }
+
+            try
+            {
+                DateTime eventUtc = TimeZoneInfo.ConvertTimeToUtc(
+                    DateTime.SpecifyKind(beijingPost, DateTimeKind.Unspecified),
+                    TimeZoneUtilities.GetBeijingTimeZone());
+                if (eventUtc > newestUtc)
+                {
+                    newestUtc = eventUtc;
+                    newestDay = day;
+                }
+            }
+            catch
+            {
+                // Ignore an invalid isolated timestamp and continue looking for a valid event.
+            }
+        }
+
+        if (newestUtc == DateTime.MinValue ||
+            (snapshot.ResetEventKnown && snapshot.ResetEventUtc >= newestUtc))
+        {
+            return;
+        }
+
+        snapshot.ResetEventKnown = true;
+        snapshot.ResetEventUtc = newestUtc;
+        snapshot.ResetEventId = "codexradar-tibo-day-" +
+            newestDay.ToString(CultureInfo.InvariantCulture) + "-reset-" +
+            newestUtc.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+        snapshot.ResetEventTitle = "Tibo Day " +
+            newestDay.ToString(CultureInfo.InvariantCulture) + " 重置已完成";
     }
 
     private static void SplitCodexRadarResetJudgement(
@@ -7002,6 +7088,23 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             {
                 AddCodexRadarModelInfo(models, keys[i].Groups[1].Value, string.Empty);
             }
+        }
+
+        // The current homepage renders the community model table without legacy data-model-key
+        // attributes. Visible names are still a bounded catalog source and cover new variants such
+        // as GPT-6.1 Sol immediately, even before current.json learns about them.
+        string visibleText = Regex.Replace(content, "<[^>]+>", " ");
+        visibleText = WebUtility.HtmlDecode(visibleText);
+        visibleText = Regex.Replace(visibleText, "\\s+", " ");
+        MatchCollection names = Regex.Matches(
+            visibleText,
+            "\\bGPT-([0-9]+(?:\\.[0-9]+)?)\\s+([A-Za-z][A-Za-z0-9.-]*)\\s+(ultra|max|xhigh|high|medium|low)\\b",
+            RegexOptions.IgnoreCase);
+        for (int i = 0; i < names.Count; i++)
+        {
+            string label = "GPT-" + names[i].Groups[1].Value + " " +
+                names[i].Groups[2].Value + " " + names[i].Groups[3].Value.ToLowerInvariant();
+            AddCodexRadarModelInfo(models, label, label);
         }
 
         return models;
@@ -11888,7 +11991,10 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             "<article class=\"reset-judgement-card\" data-reset-track=\"hard_reset\" data-reset-track-state=\"active\">" +
             "<span>硬重置</span><em class=\"reset-judgement-state\">已官宣</em>" +
             "<strong>官方重置窗口开启</strong><p>等待官方完成信号。</p></article>" +
-            "</section>";
+            "</section>" +
+            "<section><h2>已确认重置 · Day 2</h2><p>四项更新后，重置已完成</p>" +
+            "<span>真实发布时间 · 北京时间（UTC+8）</span><time>2026-10-07 11:35:09</time></section>" +
+            "<div>GPT-6.1 Sol medium</div>";
         CodexRadarSnapshot htmlSnapshot;
         List<string> htmlFailures = new List<string>();
         if (!TryParseCodexRadarHtmlStatus(html, CodexRadarModelCatalog.DefaultModelKey, out htmlSnapshot) ||
@@ -11905,6 +12011,14 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             if (!htmlSnapshot.SpeedWindowClosedAtKnown) htmlFailures.Add("SpeedWindowClosedAtKnown=false");
             if (!htmlSnapshot.ResetRadarKnown) htmlFailures.Add("ResetRadarKnown=false");
             if (!htmlSnapshot.ResetRadarUpdatedAtKnown) htmlFailures.Add("ResetRadarUpdatedAtKnown=false");
+            if (!htmlSnapshot.ResetEventKnown ||
+                htmlSnapshot.ResetEventUtc != new DateTime(2026, 10, 7, 3, 35, 9, DateTimeKind.Utc))
+            {
+                htmlFailures.Add("ResetEvent=" +
+                    (htmlSnapshot.ResetEventKnown
+                        ? htmlSnapshot.ResetEventUtc.ToString("o", CultureInfo.InvariantCulture)
+                        : "unknown"));
+            }
             if (!string.Equals(htmlSnapshot.ResetCardStatus, "未宣布", StringComparison.Ordinal))
             {
                 htmlFailures.Add("ResetCardStatus=" + htmlSnapshot.ResetCardStatus);
@@ -11959,6 +12073,33 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             throw new InvalidOperationException("Codex Radar HTML fallback parsing failed: " + string.Join(", ", htmlFailures.ToArray()));
         }
 
+        List<CodexRadarModelInfo> htmlModels = ExtractCodexRadarHtmlModelCatalog(html);
+        bool foundGpt61Sol = false;
+        for (int i = 0; i < htmlModels.Count; i++)
+        {
+            if (string.Equals(htmlModels[i].Key, "gpt_61_sol_medium", StringComparison.Ordinal))
+            {
+                foundGpt61Sol = true;
+                break;
+            }
+        }
+
+        if (!foundGpt61Sol)
+        {
+            throw new InvalidOperationException("Codex Radar visible homepage model catalog missed GPT-6.1 Sol.");
+        }
+
+        CodexRadarSnapshot olderEventTarget = CodexRadarSnapshot.CreateDefault();
+        olderEventTarget.ResetEventKnown = true;
+        olderEventTarget.ResetEventId = "older-rss-event";
+        olderEventTarget.ResetEventUtc = new DateTime(2026, 10, 6, 3, 35, 9, DateTimeKind.Utc);
+        if (!FillUnknownCodexRadarFields(olderEventTarget, htmlSnapshot) ||
+            !string.Equals(olderEventTarget.ResetEventId, htmlSnapshot.ResetEventId, StringComparison.Ordinal) ||
+            olderEventTarget.ResetEventUtc != htmlSnapshot.ResetEventUtc)
+        {
+            throw new InvalidOperationException("Codex Radar homepage confirmation did not supersede an older RSS reset event.");
+        }
+
         CodexRadarSnapshot structuredTarget = CodexRadarSnapshot.CreateDefault();
         structuredTarget.SpeedWindowKnown = true;
         structuredTarget.SpeedWindowOpen = true;
@@ -11986,8 +12127,10 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         if (!TryParseCodexRadarHtmlFallbackStatus(html, out judgementFallback) ||
             judgementFallback == null ||
             !judgementFallback.ResetRadarKnown ||
+            !judgementFallback.ResetEventKnown ||
             !FillUnknownCodexRadarFields(emptyFallbackTarget, judgementFallback) ||
             !emptyFallbackTarget.ResetRadarKnown ||
+            !emptyFallbackTarget.ResetEventKnown ||
             ShouldRequestCodexRadarHtmlFallback(true, emptyFallbackTarget))
         {
             throw new InvalidOperationException("Codex Radar reset-judgement parsing or fallback routing failed.");

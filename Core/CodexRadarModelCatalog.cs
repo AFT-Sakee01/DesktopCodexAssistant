@@ -509,6 +509,7 @@ internal static class CodexRadarModelCatalog
         AssertCatalog(GetDisplayLabel(string.Empty, "gpt_56_terra_medium") == "GPT-5.6 Terra medium", "Terra label casing");
         AssertCatalog(GetDisplayLabel(string.Empty, "gpt_57_nova_high") == "GPT-5.7 Nova high", "Nova label casing");
         AssertCatalog(GetDisplayLabel(string.Empty, "gpt_6_astra_ultra") == "GPT-6 Astra ultra", "Astra label casing");
+        AssertCatalog(GetDisplayLabel(string.Empty, "gpt_61_sol_medium") == "GPT-6.1 Sol medium", "GPT-6.1 label casing");
         AssertCatalog(GetDisplayLabel(string.Empty, "gpt_55_xhigh") == "GPT-5.5 xhigh", "effort-only label casing");
 
         List<CodexRadarModelInfo> baseline = new List<CodexRadarModelInfo>
