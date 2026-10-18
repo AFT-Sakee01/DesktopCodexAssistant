@@ -172,6 +172,25 @@ internal sealed partial class WidgetForm
                     "Entering burn-in level two must force-close the metric tile expand panel and clear its owner.");
             }
 
+            // 悬停揭示 = 完整恢复：tile 与 expand 都按 Normal 呈现（中心文字、原色、满亮度）。
+            originalTiles[0].SetBurnInVisualState(BurnInVisualLevel.LevelTwo, true);
+            originalExpand.SetBurnInVisualState(BurnInVisualLevel.LevelTwo, true);
+            if (originalTiles[0].PresentedBurnInVisualLevel != BurnInVisualLevel.Normal ||
+                originalExpand.PresentedBurnInVisualLevel != BurnInVisualLevel.Normal)
+            {
+                throw new InvalidOperationException(
+                    "Right-group hover reveal must present tiles and expand as Normal, not a half-restored level two.");
+            }
+
+            originalTiles[0].SetBurnInVisualState(BurnInVisualLevel.LevelTwo, false);
+            originalExpand.SetBurnInVisualState(BurnInVisualLevel.LevelTwo, false);
+            if (originalTiles[0].PresentedBurnInVisualLevel != BurnInVisualLevel.LevelTwo ||
+                originalExpand.PresentedBurnInVisualLevel != BurnInVisualLevel.LevelTwo)
+            {
+                throw new InvalidOperationException(
+                    "Leaving the right group must re-apply the latched level-two presentation.");
+            }
+
             form.operationForm.SetHiddenForFullscreen(true);
             form.SetBurnInVisualLevel(BurnInVisualLevel.Normal, "runtime self-test reset");
             if (form.operationForm.Visible)

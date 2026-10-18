@@ -1,6 +1,6 @@
 # 性能采样、可见表面与运行时架构
 
-适用版本：2.0.1.03
+适用版本：2.0.1.17
 
 本文说明性能采样、隐藏宿主、headless 数据所有者、左右边缘可见表面、分层渲染、可见性、显示恢复与布局编辑的现行边界。
 
@@ -128,7 +128,7 @@ Codex/CLD 展开详情保留各自绿色/黄色角色色与边框。周额度历
 
 `QuotaEasterEggTracker` 只在 Codex/Claude 已知额度从空恢复到非空时登记一次复活；启动时的 unknown→known、仅绑定凭据或未绑定状态不会误触发。常驻 tile 不绘制彩蛋文字，继续只显示本身的额度环和中心值；只有展开详情会先降低原内容亮度，再以占满可用高度的左对齐大字显示黄色单方“陨落”或红色双方“已经陨落”。恢复后只在第一次展开该 family 时显示同样布局的蓝色斜体复活提示。`GeniusProgrammerEasterEggEnabled` 默认开启并可整体关闭。
 
-两级防烧屏由 `WidgetForm.UpdateBurnInProtectionTriggers()` 统一发布。一级通过 `LayeredWidgetFormBase.PresentationLuminancePercent` 把 13 个 tile 与当前展开窗按同一亮度策略处理；`WidgetForm.UpdateMetricTileBurnInPresentation()` 命中任意一个右侧 tile 或展开窗时，整组临时恢复亮度和原始强调色。进入二级的边沿会立即调用 `HideMetricTileExpand()` 收起当前展开窗并清除其 tile owner；非悬停时仍由 `MetricTileForm.ResolveBurnInRingColor()` 反转圆环或 NET 双通道的角色色，悬停时同一 helper 跳过反色，但真实二级状态保持锁定，因此 `MetricTileForm.ShouldDrawCenterText()` 仍抑制 tile 中心/NET 速率白字、`MetricTileExpandForm.ShouldDrawNeutralText()` 仍抑制展开窗的白色/中性色文字，避免把整个位图做全局反色。
+两级防烧屏由 `WidgetForm.UpdateBurnInProtectionTriggers()` 统一发布。一级通过 `LayeredWidgetFormBase.PresentationLuminancePercent` 把 13 个 tile 与当前展开窗按同一亮度策略处理；`WidgetForm.UpdateMetricTileBurnInPresentation()` 命中任意一个右侧 tile 或展开窗时，整组临时恢复亮度和原始强调色。进入二级的边沿会立即调用 `HideMetricTileExpand()` 收起当前展开窗并清除其 tile owner；非悬停时由 `MetricTileForm.ResolveBurnInRingColor()` 反转圆环或 NET 双通道的角色色，`MetricTileForm.ShouldDrawCenterText()` 抑制 tile 中心/NET 速率白字、`MetricTileExpandForm.ShouldDrawNeutralText()` 抑制展开窗的白色/中性色文字，避免把整个位图做全局反色。悬停时 `BurnInProtection.ResolvePresentedVisualLevel()` 让 tile 与展开窗按 Normal 呈现，亮度、原色和文字一次性全部恢复；`SetBurnInVisualState` 存的是呈现级别，所有绘制分支因此一致，不会出现「亮度已恢复、文字与部分反色仍在」的半恢复帧。
 
 右列排列由 `RightTileButtonOrder`、启用状态、0–100 分布间距、整组 Y 偏移和目标工作区解析。分布值 0 时相邻 tile 紧贴；100 时首个 tile 贴工作区顶部、末个贴底部，其余可用空白在 12 个间隔间均匀分摊；中间值线性使用对应比例的可用空白。自动排列保持整列贴住工作区右缘；防烧屏只对整组应用共享 Y 偏移，不能让 13 个方块各自漂移而破坏列结构。`RightTileMouseClickThroughEnabled` 默认开启，通过 layered window 的 `WS_EX_TRANSPARENT` 同时覆盖 13 个小窗与展开窗；悬停仍由共享光标轮询判定。
 
@@ -201,6 +201,8 @@ RadialDial 核心圆圈和经典 Start 按钮的双击统一进入 `WidgetForm.T
 
 普通 hover 命中、click-through 和防烧屏局部显现只作用于有命中表面的可见 layered forms。不得把 headless owner 加入展示交互轮询清单；hidden host 只协调共享状态。
 
+外部最小化防护：Claude computer use 等自动化会对非白名单进程的每个可见顶层窗口执行 `ShowWindow(SW_MINIMIZE)`。layered 表面都是 `WS_EX_TOOLWINDOW`、没有任务栏按钮，Windows 会把它们排进屏幕底部的经典最小化占位框，表现为所有模块挤到底部并横向拉长。`LayeredWidgetFormBase.WndProc` 吞掉 `SC_MINIMIZE`，并在 `WM_SIZE(SIZE_MINIMIZED)` 后异步用 `NativeMethods.RestoreMinimizedWindowWithoutActivation()`（`SW_SHOWNOACTIVATE`，不抢焦点）还原到最后一次非最小化外框并重画；最小化期间 `RenderLayeredWindow` 不提交位图。日志每窗口每 10 分钟最多一条汇总。回归由 `--test-layout` 的 `RunExternalMinimizeSelfTest` 覆盖。
+
 ## 10. 显示挂起与恢复
 
 显示关闭或系统显示栈恢复时，协调顺序为：
@@ -236,7 +238,7 @@ headless owners 不拥有展示缓冲。Codex/Power 的旧 renderer 已删除，
 - Operation 使用自己的 named salt。
 - `WidgetForm` hidden host 只拥有两级空闲状态，不绘制防烧屏像素；headless owners 完全不参与。`OperationForm` 在一级或二级时都通过独立的 `hiddenForBurnIn` 可见性来源执行 `Hide()`，不绘制也不占用鼠标；状态回到 `Normal` 后仅在 fullscreen/manual 等其他隐藏来源也已解除时恢复。
 - 一级下，左侧 `EdgeDockTabForm` 静止态绘制深灰色梯形与角色色箭头，悬停只恢复当前梯形的角色色；右侧 tile/expand 使用 `BurnInProtection.LevelOneLuminancePercent = 45`，命中任意右侧窗口时整组恢复亮度和原始强调色。
-- 进入二级时先强制收起当前右侧展开窗并清除其 tile owner；二级视觉保持一级结构，非悬停时只反转左箭头与右 tile 环形强调色。鼠标命中任意右侧小窗或展开窗时，整个右侧组临时取消反色并恢复亮度，但不退出二级，因此右 tile 中心白字及重新悬停打开的展开窗白色/中性色文字仍不绘制；离开后立即重新反色。角色色标签、灰色轨道、board 内容和 Operation 不做全位图反相。
+- 进入二级时先强制收起当前右侧展开窗并清除其 tile owner；二级视觉保持一级结构，非悬停时只反转左箭头与右 tile 环形强调色。鼠标命中任意右侧小窗或展开窗时，整个右侧组临时按 Normal 呈现（亮度、原色、中心白字与展开窗中性文字全部恢复），但真实级别不退出二级；离开后立即重新变暗、反色并隐藏文字。左 tab 悬停时箭头与梯形一起恢复原色。角色色标签、灰色轨道、board 内容和 Operation 不做全位图反相。
 - 鼠标移动在保护激活后是局部显现手势，不退出状态；点击、滚轮或键盘输入会退出并重启两级计时。显示挂起、布局编辑和关闭也归零状态。
 - 夜间计划与防烧屏亮度在 `LayeredWidgetFormBase` 内相乘，任一策略都不能把另一策略已压低的像素重新提亮。
 - 旧 `BurnInHiddenModeColorProtectionEnabled` 永久保留为 schema 88 退休输入；schema 89 的 `BurnInProtectionEnabled`、`BurnInLevelOneIdleSeconds` 与 `BurnInLevelTwoDelaySeconds` 是独立新设置，迁移不读取旧布尔值。

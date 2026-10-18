@@ -757,12 +757,14 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
     {
         BurnInVisualLevel normalized = BurnInProtection.NormalizeVisualLevel(level);
         bool restored = normalized != BurnInVisualLevel.Normal && restoreRightGroupPresentation;
-        if (this.burnInVisualLevel == normalized && this.burnInPresentationRestored == restored)
+        // burnInVisualLevel 存的是「呈现级别」：悬停揭示时为 Normal，中心文字、原色、亮度一起恢复。
+        BurnInVisualLevel presented = BurnInProtection.ResolvePresentedVisualLevel(normalized, restored);
+        if (this.burnInVisualLevel == presented && this.burnInPresentationRestored == restored)
         {
             return false;
         }
 
-        this.burnInVisualLevel = normalized;
+        this.burnInVisualLevel = presented;
         this.burnInPresentationRestored = restored;
         InvalidateLayeredRenderBuffer();
         if (this.Visible && CanRenderLayeredWindow())
@@ -771,6 +773,11 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
         }
 
         return true;
+    }
+
+    internal BurnInVisualLevel PresentedBurnInVisualLevel
+    {
+        get { return this.burnInVisualLevel; }
     }
 
     // The expand panel counts as part of this tile: moving the pointer onto it must not collapse it.
@@ -1303,9 +1310,12 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
 
     internal void SetBurnInVisualStateForRenderSample(BurnInVisualLevel level, bool restoreRightGroupPresentation)
     {
-        this.burnInVisualLevel = BurnInProtection.NormalizeVisualLevel(level);
+        BurnInVisualLevel normalized = BurnInProtection.NormalizeVisualLevel(level);
         this.burnInPresentationRestored =
-            this.burnInVisualLevel != BurnInVisualLevel.Normal && restoreRightGroupPresentation;
+            normalized != BurnInVisualLevel.Normal && restoreRightGroupPresentation;
+        this.burnInVisualLevel = BurnInProtection.ResolvePresentedVisualLevel(
+            normalized,
+            this.burnInPresentationRestored);
     }
 
     private static void AssertAutoColumnReachable(

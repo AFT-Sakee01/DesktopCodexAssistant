@@ -4561,6 +4561,20 @@ internal static class NativeMethods
         return handle != IntPtr.Zero && IsIconic(handle);
     }
 
+    // SW_SHOWNOACTIVATE restores an iconic window to its last normal rectangle without taking
+    // activation, so a resident overlay can undo an external minimise without stealing focus.
+    internal static bool RestoreMinimizedWindowWithoutActivation(IntPtr handle)
+    {
+        const int SW_SHOWNOACTIVATE = 4;
+        if (handle == IntPtr.Zero || !IsIconic(handle))
+        {
+            return false;
+        }
+
+        ShowWindow(handle, SW_SHOWNOACTIVATE);
+        return !IsIconic(handle);
+    }
+
     // IsIconic is not the same question as "is it off the user's screen". A minimised window that has
     // no taskbar button — which is exactly what WS_EX_TOOLWINDOW produces — keeps the classic
     // minimised placeholder: a title-bar-sized box parked in a screen corner. Windows Live Captions

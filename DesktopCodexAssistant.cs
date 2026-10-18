@@ -1124,6 +1124,7 @@ internal static class Program
             GlobalLayoutEditorForm.RunSelfTest();
             LayeredWidgetFormBase.RunOpacityPolicySelfTest();
             LayeredWidgetFormBase.RunScalePolicySelfTest();
+            LayeredWidgetFormBase.RunExternalMinimizeSelfTest();
             NightScheduleController.RunSelfTest();
             AlertPresentationPolicy.RunSelfTest();
             ApplicationWindowStateTracker.RunSelfTest();

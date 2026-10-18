@@ -182,6 +182,120 @@ internal abstract class LayeredWidgetFormBase : Form
         get { return true; }
     }
 
+    // ── 外部最小化防护 ──────────────────────────────────────────────────────
+    // 原因：Claude computer use（以及其他「隐藏无关窗口」的自动化工具）会对不在白名单里的进程的每个
+    // 可见顶层窗口调用 ShowWindow(SW_MINIMIZE)。这些表面都是 WS_EX_TOOLWINDOW，没有任务栏按钮，
+    // Windows 于是把它们按经典方式排进屏幕底部的最小化槽位（每个约 157x25 逻辑像素），看起来就是
+    // 「所有模块挤到底部并横向拉长」，而且要等外部工具恢复才回来。
+    // 边界：只处理本基类派生的常驻表面；SC_MINIMIZE 直接吞掉，绕过系统命令的 SW_MINIMIZE 无法拦截，
+    // 于是在 WM_SIZE(SIZE_MINIMIZED) 之后投递一次异步恢复——在 WndProc 里同步 ShowWindow 会重入。
+    // 约束：恢复用 SW_SHOWNOACTIVATE，不抢焦点；恢复后回到最后一次非最小化的外框并重画分层位图；
+    // 最小化期间禁止 UpdateLayeredWindow，否则会把内容画进最小化占位框并污染还原尺寸。
+    private const int WmSize = 0x0005;
+    private const int WmWindowPosChanged = 0x0047;
+    private const int WmSysCommand = 0x0112;
+    private const int ScMinimize = 0xF020;
+    private const int SizeMinimized = 1;
+    private static readonly TimeSpan ExternalMinimizeLogInterval = TimeSpan.FromMinutes(10);
+    private Rectangle lastNormalBounds = Rectangle.Empty;
+    private bool externalMinimizeRecoveryPending;
+    private DateTime lastExternalMinimizeLogUtc = DateTime.MinValue;
+    private int externalMinimizeCountSinceLog;
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WmSysCommand && (m.WParam.ToInt64() & 0xFFF0) == ScMinimize)
+        {
+            m.Result = IntPtr.Zero;
+            return;
+        }
+
+        base.WndProc(ref m);
+
+        if (m.Msg == WmWindowPosChanged &&
+            this.IsHandleCreated &&
+            !NativeMethods.IsWindowMinimized(this.Handle) &&
+            this.Width > 0 &&
+            this.Height > 0)
+        {
+            this.lastNormalBounds = this.Bounds;
+        }
+        else if (m.Msg == WmSize && m.WParam.ToInt64() == SizeMinimized)
+        {
+            ScheduleExternalMinimizeRecovery();
+        }
+    }
+
+    private void ScheduleExternalMinimizeRecovery()
+    {
+        if (this.externalMinimizeRecoveryPending || this.IsDisposed || !this.IsHandleCreated)
+        {
+            return;
+        }
+
+        this.externalMinimizeRecoveryPending = true;
+        try
+        {
+            BeginInvoke(new Action(RecoverFromExternalMinimize));
+        }
+        catch (InvalidOperationException)
+        {
+            this.externalMinimizeRecoveryPending = false;
+        }
+    }
+
+    private void RecoverFromExternalMinimize()
+    {
+        this.externalMinimizeRecoveryPending = false;
+        if (this.IsDisposed || !this.IsHandleCreated || !NativeMethods.IsWindowMinimized(this.Handle))
+        {
+            return;
+        }
+
+        try
+        {
+            // WinForms picks up the restored state from WM_SIZE; setting WindowState here would issue
+            // SW_RESTORE, which activates the window.
+            bool restored = NativeMethods.RestoreMinimizedWindowWithoutActivation(this.Handle);
+            Rectangle target = this.lastNormalBounds;
+            if (target.Width > 0 && target.Height > 0 && this.Bounds != target)
+            {
+                this.Bounds = target;
+            }
+
+            InvalidateLayeredRenderBuffer();
+            if (this.Visible)
+            {
+                RenderLayeredWindow();
+            }
+
+            LogExternalMinimizeRecovery(restored);
+        }
+        catch (Exception ex)
+        {
+            Program.LogException(ex);
+        }
+    }
+
+    private void LogExternalMinimizeRecovery(bool restored)
+    {
+        // Automation can minimise every surface before each screenshot; one summary line per window
+        // per interval is enough to diagnose it without flooding the log.
+        this.externalMinimizeCountSinceLog++;
+        DateTime nowUtc = DateTime.UtcNow;
+        if (nowUtc - this.lastExternalMinimizeLogUtc < ExternalMinimizeLogInterval)
+        {
+            return;
+        }
+
+        Program.LogInfo(
+            this.LayeredWindowLogName + " was minimised externally and restored in place. Restored=" +
+            restored.ToString() + ", Count=" + this.externalMinimizeCountSinceLog.ToString() +
+            ", Bounds=" + this.Bounds.ToString());
+        this.lastExternalMinimizeLogUtc = nowUtc;
+        this.externalMinimizeCountSinceLog = 0;
+    }
+
     protected virtual string LayeredWindowLogName
     {
         get { return this.GetType().Name; }
@@ -286,6 +400,13 @@ internal abstract class LayeredWidgetFormBase : Form
     {
         if (!this.IsHandleCreated || this.Width <= 0 || this.Height <= 0 || !CanRenderLayeredWindow())
         {
+            return;
+        }
+
+        if (NativeMethods.IsWindowMinimized(this.Handle))
+        {
+            // Never present into the minimised placeholder; the pending recovery redraws in place.
+            ScheduleExternalMinimizeRecovery();
             return;
         }
 
@@ -596,6 +717,46 @@ internal abstract class LayeredWidgetFormBase : Form
         }
 
         Console.WriteLine("Layered window scale policy: PASS global=80 override=125 clamp=200 bounds=150%");
+    }
+
+    // Reproduces what computer-use automation does to every visible window of a non-allowlisted
+    // process: a raw ShowWindow(SW_MINIMIZE). The surface must come back to its own rectangle.
+    internal static void RunExternalMinimizeSelfTest()
+    {
+        WidgetSettings settings = WidgetSettings.CreateDefaults();
+        using (OpacityPolicyProbeForm probe = new OpacityPolicyProbeForm(settings, -1))
+        {
+            probe.StartPosition = FormStartPosition.Manual;
+            probe.FormBorderStyle = FormBorderStyle.None;
+            probe.ShowInTaskbar = false;
+            // The probe never calls UpdateLayeredWindow, so it stays invisible; under --test the
+            // off-screen self-test shift also moves it on Show, so the expectation is the shown rect.
+            Rectangle workArea = Screen.PrimaryScreen.WorkingArea;
+            probe.Bounds = new Rectangle(workArea.Left + 16, workArea.Top + 16, 48, 48);
+            probe.Show();
+            Application.DoEvents();
+            Rectangle expected = probe.Bounds;
+            NativeMethods.TryMinimizeWindow(probe.Handle);
+            DateTime deadline = DateTime.UtcNow.AddSeconds(2);
+            while (DateTime.UtcNow < deadline &&
+                (NativeMethods.IsWindowMinimized(probe.Handle) || probe.Bounds != expected))
+            {
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(10);
+            }
+
+            if (NativeMethods.IsWindowMinimized(probe.Handle) || probe.Bounds != expected)
+            {
+                throw new InvalidOperationException(
+                    "Layered surface did not restore itself in place after an external SW_MINIMIZE. Bounds=" +
+                    probe.Bounds.ToString() + ", Expected=" + expected.ToString() +
+                    ", Iconic=" + NativeMethods.IsWindowMinimized(probe.Handle).ToString());
+            }
+
+            probe.Close();
+        }
+
+        Console.WriteLine("Layered window external minimise: PASS restored-in-place");
     }
 
     protected virtual bool CanRenderLayeredWindow()

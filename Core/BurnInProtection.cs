@@ -143,6 +143,19 @@ internal static class BurnInProtection
             (systemInputChanged && !pointerMoved);
     }
 
+    // 右侧组的悬停揭示必须是一次完整恢复：亮度、原始强调色和中心/中性文字一起回来。
+    // 旧做法只恢复亮度与部分颜色而保留二级的文字隐藏，用户看到的是「变暗结束了，文字却没回来、
+    // 反色也没退」，直到活动计时器真正复位才补齐——那段错位正是要消除的。真实级别仍由 WidgetForm
+    // 锁存，离开右侧组后下一个共享 tick 立刻重新应用，所以空闲计时契约不变。
+    public static BurnInVisualLevel ResolvePresentedVisualLevel(
+        BurnInVisualLevel level,
+        bool restoreRightGroupPresentation)
+    {
+        return restoreRightGroupPresentation
+            ? BurnInVisualLevel.Normal
+            : NormalizeVisualLevel(level);
+    }
+
     public static BurnInVisualLevel NormalizeVisualLevel(BurnInVisualLevel level)
     {
         if (level < BurnInVisualLevel.Normal)
@@ -299,6 +312,13 @@ internal static class BurnInProtection
             ShouldResetActivityTimer(BurnInVisualLevel.LevelTwo, false, false, false))
         {
             throw new InvalidOperationException("Burn-in activity reset and localized hover policy is not deterministic.");
+        }
+
+        if (ResolvePresentedVisualLevel(BurnInVisualLevel.LevelTwo, true) != BurnInVisualLevel.Normal ||
+            ResolvePresentedVisualLevel(BurnInVisualLevel.LevelOne, true) != BurnInVisualLevel.Normal ||
+            ResolvePresentedVisualLevel(BurnInVisualLevel.LevelTwo, false) != BurnInVisualLevel.LevelTwo)
+        {
+            throw new InvalidOperationException("Right-group hover reveal must present a complete Normal state.");
         }
 
         SetCurrentVisualLevel(BurnInVisualLevel.LevelTwo);

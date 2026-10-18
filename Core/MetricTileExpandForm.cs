@@ -98,12 +98,15 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
     {
         BurnInVisualLevel normalized = BurnInProtection.NormalizeVisualLevel(level);
         bool restored = normalized != BurnInVisualLevel.Normal && restoreRightGroupPresentation;
-        if (this.burnInVisualLevel == normalized && this.burnInPresentationRestored == restored)
+        // 呈现级别：悬停揭示时整块按 Normal 绘制。几处数据/告警色此前只看锁存级别，悬停时仍保持
+        // 反色，与已恢复的亮度错位；改存呈现级别后所有绘制分支自动一致。
+        BurnInVisualLevel presented = BurnInProtection.ResolvePresentedVisualLevel(normalized, restored);
+        if (this.burnInVisualLevel == presented && this.burnInPresentationRestored == restored)
         {
             return false;
         }
 
-        this.burnInVisualLevel = normalized;
+        this.burnInVisualLevel = presented;
         this.burnInPresentationRestored = restored;
         InvalidateLayeredRenderBuffer();
         if (this.Visible && CanRenderLayeredWindow())
@@ -112,6 +115,11 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         }
 
         return true;
+    }
+
+    internal BurnInVisualLevel PresentedBurnInVisualLevel
+    {
+        get { return this.burnInVisualLevel; }
     }
 
     // Dedicated expanded-panel size, doubled in large mode.

@@ -448,7 +448,8 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
         BurnInVisualLevel level = BurnInProtection.NormalizeVisualLevel(burnInVisualLevel);
         if (level != BurnInVisualLevel.Normal)
         {
-            Color arrowAccent = level == BurnInVisualLevel.LevelTwo
+            // 悬停是局部揭示：梯形恢复原色，箭头也必须一起恢复，否则二级下只剩箭头保持反色。
+            Color arrowAccent = level == BurnInVisualLevel.LevelTwo && !isHovered
                 ? BurnInProtection.InvertColor(accent)
                 : accent;
             return new TabVisualState(
@@ -633,6 +634,14 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
         TabVisualState levelOneIdle = ResolveVisualState(sampleAccent, false, BurnInVisualLevel.LevelOne);
         TabVisualState levelOneHover = ResolveVisualState(sampleAccent, true, BurnInVisualLevel.LevelOne);
         TabVisualState levelTwoIdle = ResolveVisualState(sampleAccent, false, BurnInVisualLevel.LevelTwo);
+        TabVisualState levelTwoHover = ResolveVisualState(sampleAccent, true, BurnInVisualLevel.LevelTwo);
+        if (levelTwoHover.Arrow.R != sampleAccent.R ||
+            levelTwoHover.Arrow.G != sampleAccent.G ||
+            levelTwoHover.Arrow.B != sampleAccent.B)
+        {
+            throw new InvalidOperationException("Edge dock level-two hover must restore the arrow's original accent.");
+        }
+
         if (levelOneIdle.Fill.R != BurnInIdleFillColor.R ||
             levelOneIdle.Fill.G != BurnInIdleFillColor.G ||
             levelOneIdle.Fill.B != BurnInIdleFillColor.B ||
