@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -94,12 +95,10 @@ internal static class BoundedHttpTextReader
                     response = ex.Response as HttpWebResponse;
                     if (response == null)
                     {
-                        return Failure(
-                            Interlocked.CompareExchange(ref cancellationTriggered, 0, 0) != 0
-                                ? "CANCELLED"
-                                : (Interlocked.CompareExchange(ref deadlineTriggered, 0, 0) != 0
-                                    ? "BODY_DEADLINE"
-                                    : "NETWORK"));
+                        return Failure(ClassifyRequestFailure(
+                            ex,
+                            Interlocked.CompareExchange(ref cancellationTriggered, 0, 0) != 0,
+                            Interlocked.CompareExchange(ref deadlineTriggered, 0, 0) != 0));
                     }
                 }
 
@@ -118,25 +117,22 @@ internal static class BoundedHttpTextReader
 
                 return result;
             }
-            catch (WebException)
+            catch (WebException ex)
             {
-                return Failure(
-                    Interlocked.CompareExchange(ref cancellationTriggered, 0, 0) != 0
-                        ? "CANCELLED"
-                        : (Interlocked.CompareExchange(ref deadlineTriggered, 0, 0) != 0
-                            ? "BODY_DEADLINE"
-                            : "NETWORK"));
+                return Failure(ClassifyRequestFailure(
+                    ex,
+                    Interlocked.CompareExchange(ref cancellationTriggered, 0, 0) != 0,
+                    Interlocked.CompareExchange(ref deadlineTriggered, 0, 0) != 0));
             }
             catch (OperationCanceledException)
             {
                 return Failure(cancellationToken.IsCancellationRequested ? "CANCELLED" : "BODY_DEADLINE");
             }
-            catch (IOException)
+            catch (IOException ex)
             {
-                return Failure(
-                    Interlocked.CompareExchange(ref deadlineTriggered, 0, 0) != 0
-                        ? "BODY_DEADLINE"
-                        : "BODY_IO");
+                return Failure(ClassifyIoFailure(
+                    ex,
+                    Interlocked.CompareExchange(ref deadlineTriggered, 0, 0) != 0));
             }
             finally
             {
@@ -240,6 +236,57 @@ internal static class BoundedHttpTextReader
         AssertBody(new byte[] { 0x41, 0x42, 0x43, 0x44, 0x45 }, -1, 4, 1000, false, "BODY_TOO_LARGE", string.Empty);
         AssertBody(new byte[] { 0xC3, 0x28 }, -1, 8, 1000, false, "BODY_ENCODING", string.Empty);
 
+        // Execute clamps request.Timeout to deadlineMs, so a Timeout status and the abort timer are
+        // two reports of the same deadline and must classify alike -- otherwise the same stalled
+        // peer yields BODY_DEADLINE or NETWORK depending on which one the scheduler ran first.
+        AssertClassification(WebExceptionStatus.Timeout, false, false, "BODY_DEADLINE");
+        AssertClassification(WebExceptionStatus.Timeout, false, true, "BODY_DEADLINE");
+        AssertClassification(WebExceptionStatus.ConnectionClosed, false, true, "BODY_DEADLINE");
+        AssertClassification(WebExceptionStatus.ConnectionClosed, false, false, "NETWORK");
+        AssertClassification(WebExceptionStatus.Timeout, true, false, "CANCELLED");
+        AssertClassification(WebExceptionStatus.ConnectionClosed, true, true, "CANCELLED");
+        AssertClassification(
+            new WebException(
+                "self-test",
+                new SocketException((int)SocketError.TimedOut),
+                WebExceptionStatus.ReceiveFailure,
+                null),
+            false,
+            false,
+            "BODY_DEADLINE");
+
+        // ReadBody arms stream.ReadTimeout from the same deadline, so its expiry must classify as
+        // the deadline whether or not the abort timer has run yet, while a non-timeout read failure
+        // stays BODY_IO. Both are asserted on the exception alone: no timer decides the outcome.
+        AssertIoClassification(TimedOutSocketIoFailure(), false, "BODY_DEADLINE");
+        AssertIoClassification(new IOException("self-test", new TimeoutException("self-test")), false, "BODY_DEADLINE");
+        AssertIoClassification(
+            new IOException("self-test", new WebException("self-test", WebExceptionStatus.Timeout)),
+            false,
+            "BODY_DEADLINE");
+        AssertIoClassification(
+            new IOException(
+                "self-test",
+                new WebException(
+                    "self-test",
+                    new SocketException((int)SocketError.TimedOut),
+                    WebExceptionStatus.ReceiveFailure,
+                    null)),
+            false,
+            "BODY_DEADLINE");
+        AssertIoClassification(
+            new IOException("self-test", new SocketException((int)SocketError.ConnectionReset)),
+            false,
+            "BODY_IO");
+        AssertIoClassification(new IOException("self-test"), false, "BODY_IO");
+        AssertIoClassification(new IOException("self-test"), true, "BODY_DEADLINE");
+
+        // Same contract through ReadBody itself: a read that times out well inside the deadline is
+        // still the deadline, a genuine transport fault at the same instant is still BODY_IO, and
+        // the read timeout handed to the stream stays inside the deadline budget.
+        AssertReadFailure(TimedOutSocketIoFailure(), 1000, "BODY_DEADLINE");
+        AssertReadFailure(new IOException("self-test", new SocketException((int)SocketError.ConnectionAborted)), 1000, "BODY_IO");
+
         using (SlowTestStream slow = new SlowTestStream(Encoding.UTF8.GetBytes("slow"), 35))
         {
             BoundedHttpTextResult deadline = ReadBody(
@@ -271,6 +318,80 @@ internal static class BoundedHttpTextReader
                 throw new InvalidOperationException("Bounded HTTP reader cancellation self-test failed.");
             }
         }
+    }
+
+    private static void AssertClassification(
+        WebExceptionStatus status,
+        bool cancelled,
+        bool deadlineExpired,
+        string expected)
+    {
+        AssertClassification(new WebException("self-test", status), cancelled, deadlineExpired, expected);
+    }
+
+    private static void AssertClassification(
+        WebException exception,
+        bool cancelled,
+        bool deadlineExpired,
+        string expected)
+    {
+        string actual = ClassifyRequestFailure(exception, cancelled, deadlineExpired);
+        if (!string.Equals(actual, expected, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Bounded HTTP reader failure-classification self-test failed: " +
+                exception.Status + " -> " + actual);
+        }
+    }
+
+    private static void AssertIoClassification(IOException exception, bool deadlineReached, string expected)
+    {
+        string actual = ClassifyIoFailure(exception, deadlineReached);
+        if (!string.Equals(actual, expected, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Bounded HTTP reader read-failure-classification self-test failed: " +
+                DescribeFailure(exception) + " -> " + actual);
+        }
+    }
+
+    private static void AssertReadFailure(IOException fault, int deadlineMs, string expected)
+    {
+        using (FaultingTestStream stream = new FaultingTestStream(fault))
+        {
+            BoundedHttpTextResult result = ReadBody(
+                stream,
+                -1,
+                "text/plain; charset=utf-8",
+                16,
+                deadlineMs,
+                CancellationToken.None);
+            if (result.Success || !string.Equals(result.ErrorCode, expected, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "Bounded HTTP reader read-failure self-test failed: " +
+                    DescribeFailure(fault) + " -> " + result.ErrorCode);
+            }
+
+            // The armed read timeout must be the deadline's own budget; anything outside that range
+            // would mean the body read no longer shares the deadline this classification assumes.
+            if (stream.AssignedReadTimeout <= 0 || stream.AssignedReadTimeout > deadlineMs)
+            {
+                throw new InvalidOperationException(
+                    "Bounded HTTP reader read-timeout self-test failed: " + stream.AssignedReadTimeout);
+            }
+        }
+    }
+
+    private static string DescribeFailure(Exception exception)
+    {
+        Exception inner = exception == null ? null : exception.InnerException;
+        return inner == null ? "IOException" : "IOException/" + inner.GetType().Name;
+    }
+
+    private static IOException TimedOutSocketIoFailure()
+    {
+        return new IOException("self-test", new SocketException((int)SocketError.TimedOut));
     }
 
     private static BoundedHttpTextResult ReadResponseBody(
@@ -353,7 +474,20 @@ internal static class BoundedHttpTextReader
                     stream.ReadTimeout = Math.Max(1, remainingMs);
                 }
 
-                int read = stream.Read(buffer, 0, Math.Min(buffer.Length, maxBodyBytes - (int)body.Length + 1));
+                int read;
+                try
+                {
+                    read = stream.Read(buffer, 0, Math.Min(buffer.Length, maxBodyBytes - (int)body.Length + 1));
+                }
+                catch (IOException ex)
+                {
+                    // The ReadTimeout armed just above is this deadline's remaining budget, so its
+                    // expiry is the deadline reported through the transport rather than an unrelated
+                    // fault. Classify it here, where the budget is known, instead of letting it reach
+                    // Execute's handler, which can only see whether the abort timer has already run.
+                    return Failure(ClassifyIoFailure(ex, stopwatch.ElapsedMilliseconds >= deadlineMs));
+                }
+
                 if (stopwatch.ElapsedMilliseconds >= deadlineMs)
                 {
                     return Failure("BODY_DEADLINE");
@@ -471,6 +605,73 @@ internal static class BoundedHttpTextReader
         }
     }
 
+    // Execute clamps request.Timeout and ReadWriteTimeout to deadlineMs, so HttpWebRequest's own
+    // timeout and the abort timer both expire at that same deadline and race each other. Only the
+    // timer sets deadlineTriggered, so a Timeout status has to classify as the deadline as well:
+    // otherwise one stalled peer reports BODY_DEADLINE or NETWORK depending on which mechanism the
+    // scheduler happened to run first.
+    private static string ClassifyRequestFailure(WebException exception, bool cancelled, bool deadlineExpired)
+    {
+        if (cancelled)
+        {
+            return "CANCELLED";
+        }
+
+        if (deadlineExpired || IsTimeoutFailure(exception))
+        {
+            return "BODY_DEADLINE";
+        }
+
+        return "NETWORK";
+    }
+
+    // ReadBody arms stream.ReadTimeout from the remaining budget of the same deadline, so a read
+    // that times out is this code's own deadline surfacing through the transport instead of through
+    // the abort timer -- the same race as the request path above, since only the timer callback sets
+    // deadlineTriggered. Classifying a timeout as the deadline regardless of the flag keeps one
+    // stalled body from reporting BODY_DEADLINE or BODY_IO by scheduling luck, and leaves BODY_IO
+    // for genuine transport faults (reset, abort, closed connection) that are not timeouts.
+    private static string ClassifyIoFailure(Exception exception, bool deadlineReached)
+    {
+        if (deadlineReached || IsTimeoutFailure(exception))
+        {
+            return "BODY_DEADLINE";
+        }
+
+        return "BODY_IO";
+    }
+
+    // A timeout does not reach us as one exception type: .NET Framework reports a stream read
+    // timeout as IOException wrapping the WSAETIMEDOUT SocketException, and ConnectStream can wrap
+    // that in a WebException first, so the whole chain is inspected rather than just the outermost
+    // exception. The depth bound keeps a malformed or self-referencing chain from looping.
+    private static bool IsTimeoutFailure(Exception exception)
+    {
+        for (int depth = 0; exception != null && depth < 8; depth++)
+        {
+            if (exception is TimeoutException)
+            {
+                return true;
+            }
+
+            SocketException socket = exception as SocketException;
+            if (socket != null && socket.SocketErrorCode == SocketError.TimedOut)
+            {
+                return true;
+            }
+
+            WebException web = exception as WebException;
+            if (web != null && web.Status == WebExceptionStatus.Timeout)
+            {
+                return true;
+            }
+
+            exception = exception.InnerException;
+        }
+
+        return false;
+    }
+
     private static int ClampTimeout(int current, int deadlineMs)
     {
         return current <= 0 ? deadlineMs : Math.Min(current, deadlineMs);
@@ -500,6 +701,42 @@ internal static class BoundedHttpTextReader
             Bytes = 0,
             ErrorCode = errorCode ?? string.Empty
         };
+    }
+
+    // Reports CanTimeout like a real network stream so ReadBody arms its read timeout, then fails
+    // the read with a caller-supplied IOException. The fault is raised immediately, so the expected
+    // classification never depends on wall-clock timing or on which of two timers fires first.
+    private sealed class FaultingTestStream : MemoryStream
+    {
+        private readonly IOException fault;
+        private int readTimeout = -1;
+
+        public FaultingTestStream(IOException fault)
+            : base(new byte[0])
+        {
+            this.fault = fault;
+        }
+
+        public int AssignedReadTimeout
+        {
+            get { return this.readTimeout; }
+        }
+
+        public override bool CanTimeout
+        {
+            get { return true; }
+        }
+
+        public override int ReadTimeout
+        {
+            get { return this.readTimeout; }
+            set { this.readTimeout = value; }
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            throw this.fault;
+        }
     }
 
     private sealed class SlowTestStream : MemoryStream
