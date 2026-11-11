@@ -1,6 +1,6 @@
 # Codex / Claude Radar 数据所有者架构
 
-适用版本：2.0.1.16
+适用版本：2.0.1.20
 
 本文说明 `CodexRadarForm` 作为永久 headless owner 时的 Codex 公共 Radar、Codex/Claude 官方额度、服务健康、任务状态和只读投影。
 
@@ -106,7 +106,11 @@ family 选择只影响 provider 调度优先级和相关服务语义，不决定
 
 ## 6. Codex 公共 Radar 与模型目录
 
-只有 Codex family 读取公共 Radar 数据与模型目录。当前权威 IQ 源是 `https://codexradar.com/data/intelligence-efficiency.json`：adapter 只接受 schema 3，并直接读取 Codex `points[].iq`、`passed`、`valid_tasks`、平均成本、平均耗时与平均 token；平均 token 在边界换算为既有投影所需总量。`https://api.codexradar.com/api/v1/radar-insights` 已是独立场景建议/告警 feed，其失败、可选字段或新版形状不得压掉有效 IQ；若它仍提供旧 schema 1 `comprehensive_points`，则仅兼容已审查的 `comprehensive_arithmetic_mean` / `comprehensive_weighted_mean`，未知聚合算法仍拒绝该批。综合 IQ 覆盖 `current.json` 兼容快照时，模型值、完整目录及 `ModelIqSourceUpdatedAtLocal` 必须作为同一来源一起复制，不能让新 GPT-6.1 Sol / Astra 数据沿用旧批次时间。`current.json` schema 2 继续负责速蹬窗口、RSS 地址和兼容性 IQ 回退；内容签名未变化时保留 source timestamp，fetch timestamp 不能伪造新批次。首页 HTML 只允许补结构化数据缺少的速蹬窗口、当前可见模型名、带“真实发布时间”的“已确认重置”，以及仍存在的“发重置卡/硬重置”成对状态、短结论和更新时间；确认帖时间是北京时间的官网确认标记，不冒充每个账户的实际到账时间。旧成对判断有界解析、缓存并保留最多 7 天，TTL 必须按上游判断时间计算，不能由后续 IQ 抓取续期；区块撤下、时间缺失或过期时清空两行并显示官网暂无判断。完整 schema-3 模型目录才能推进模型缺失计数，首页可见模型只补充已见项，不能证明其它模型消失。
+只有 Codex family 读取公共 Radar 数据与模型目录。当前权威 IQ 源与官网主图一致，为 `https://codexradar.com/data/codex-four-task-summary.json`。`TryParseCodexRadarFourTaskStatus()` 只接受协议 `codex-four-weighted-150-v2`、非空 `round_id`、完整轮次完成时间与唯一 Codex 模型/effort 行；读取 `score150`（0–150）、`cost_usd`、`model_elapsed_seconds`，并校验费用种类。费用与耗时均为整轮值，不是旧 DeepSWE 单题均值；沿用既有 DTO 数值字段但用 `ModelIqBenchmark` / `CodexIqBoardSnapshot.RoundTotals` 跨缓存、克隆和原子发布传递单位语义。网站没有公开的通过数、有效题数、token 与 token 效率保持未知，不从加权分数推算。Astra 使用独立强调色，点与 LEADER 标签保留版本，避免 6 / 6.1 同 family、同 effort 混淆。
+
+来源时间采用 `author_test_interval.completed_at`，抓取时间只表示 transport；内容签名含协议及来源时间。协议换代时不拼接旧基准历史，缓存读回不补半日伪样本。新 IQ 请求失败时保留已缓存的四项基准成绩，并保留失败/缓存标记，不能用旧 `current.json` IQ 覆盖。`current.json` schema 2 继续负责窗口、RSS 和无新基准缓存时的兼容回退。旧 schema-3 / legacy comprehensive 解析仅留作兼容与诊断；正常 IQ 刷新不再请求独立 `radar-insights`。四项测试名单与首页可见模型都不是完整可用性目录，只补已见项，不推进其它模型的缺失计数。
+
+首页 HTML 只补结构化数据缺少的窗口、可见模型、带“真实发布时间”的“已确认重置”和成对判断。当前 STATUS 使用 `quota-reset-status`、`qr-track` / `data-qr-track` 的 `hard_reset` 与 `banked_reset`，并从 `qr-updated` 的 `time[datetime]` 读取共享更新时间；同时兼容旧 `reset-judgement` / `data-reset-track`。两轨与来源时间完整才原子发布，最多保留 7 天；TTL 只能按上游更新时间，不能由 IQ 抓取或 SavedUtc 续期。Banked 2/2 表示卡发放，不构成硬重置事件、额度恢复证据或新的保护窗口。硬重置事件仍须既有带标签的完成确认或 RSS 证据；确认帖时间不是每个账户实际到账时刻。区块缺失或过期时显示官网暂无判断。数据来源与单位的回归由 `RunCodexRadarCurrentContractSelfTest()`（`--test-layout`）守护。
 
 分布式 Radar 的 `comparisons` 键可能附加 `_distributed` 等来源后缀。适配器先尝试精确键，再根据节点自身的 model 与 reasoning effort 生成稳定模型键；只有唯一匹配才接受，重复歧义时 fail closed。看板的 `Current` 标记跟随用户选择的稳定模型键，而不是固定跟随 `latest` 根节点。上游 `recent_days` ISO 时间戳按秒保留并以本地 ISO 秒精度写入缓存，旧版 `yyyy-MM-dd-am/pm` 历史仍可读取；来源任务数使用 10000 的防御上限，不再受手动校验设置的 100 条上限截断。
 

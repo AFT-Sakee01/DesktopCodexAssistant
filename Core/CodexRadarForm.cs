@@ -399,6 +399,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         public bool FetchedAtKnown { get; set; }
         public DateTime ModelIqSourceUpdatedAtLocal { get; set; }
         public bool ModelIqSourceUpdatedAtKnown { get; set; }
+        public string ModelIqBenchmark { get; set; }
         // Local first-seen marker used by the refresh dial. It is intentionally distinct from
         // ModelIqSourceUpdatedAtLocal so transport time can never masquerade as source time.
         public DateTime ModelIqRefreshedAtLocal { get; set; }
@@ -525,6 +526,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                 FetchedAtKnown = this.FetchedAtKnown,
                 ModelIqSourceUpdatedAtLocal = this.ModelIqSourceUpdatedAtLocal,
                 ModelIqSourceUpdatedAtKnown = this.ModelIqSourceUpdatedAtKnown,
+                ModelIqBenchmark = this.ModelIqBenchmark,
                 ModelIqRefreshedAtLocal = this.ModelIqRefreshedAtLocal,
                 ModelIqCachedContentSignature = this.ModelIqCachedContentSignature,
                 ModelIqDataDateLocal = this.ModelIqDataDateLocal,
@@ -4320,9 +4322,9 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                     else if (known && snapshot != null)
                     {
                         CodexRadarSnapshot previousSnapshot = requestedState.RadarSnapshot;
+                        PreserveCodexModelIqSnapshot(snapshot, previousSnapshot);
                         MergeCodexModelIqHistory(snapshot, previousSnapshot);
                         ApplyCodexModelIqEfficiencyFromHistory(snapshot);
-                        PreserveCodexModelIqSnapshot(snapshot, previousSnapshot);
                         PreserveCodexRadarResetJudgement(snapshot, previousSnapshot);
                         PreserveCodexModelIqRefreshTimeIfContentUnchanged(snapshot, previousSnapshot);
                         requestedState.RadarSnapshot = snapshot;
@@ -4549,12 +4551,15 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
 
     private static void PreserveCodexModelIqSnapshot(CodexRadarSnapshot target, CodexRadarSnapshot source)
     {
-        if (target == null || source == null || target.ModelIqKnown || !source.ModelIqKnown)
+        bool keepRoundCache = target != null && source != null &&
+            !target.ModelIqRefreshSucceeded && source.ModelIqBenchmark == CodexRadarFourTaskProtocol;
+        if (target == null || source == null || (target.ModelIqKnown && !keepRoundCache) || !source.ModelIqKnown)
         {
             return;
         }
 
-        // current.json may temporarily omit model_iq; preserve the last known IQ fields then.
+        // current.json can omit IQ or retain a retired benchmark. A failed reviewed-round request
+        // must keep last-good round data without turning the failure into a successful refresh.
         bool refreshSucceeded = target.ModelIqRefreshSucceeded;
         CopyCodexModelIqSnapshot(target, source);
         target.ModelIqRefreshSucceeded = refreshSucceeded;
@@ -4610,6 +4615,11 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         }
 
         StringBuilder key = new StringBuilder(128);
+        if (!string.IsNullOrEmpty(snapshot.ModelIqBenchmark))
+        {
+            key.Append(snapshot.ModelIqBenchmark).Append('|');
+            key.Append(snapshot.ModelIqSourceUpdatedAtKnown ? snapshot.ModelIqSourceUpdatedAtLocal.Ticks : 0L).Append('|');
+        }
         key.Append(snapshot.ModelIqDataDateKnown ? snapshot.ModelIqDataDateLocal.Date.Ticks : 0L).Append('|');
         key.Append(snapshot.ModelIqDataWindowKnown ? snapshot.ModelIqDataWindowStartHourLocal : -1).Append('|');
         key.Append(snapshot.ModelIqDataLabelKnown ? (snapshot.ModelIqDataLabel ?? string.Empty).Trim() : string.Empty).Append('|');
@@ -4632,6 +4642,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         // data as an older compatibility batch.
         target.ModelIqSourceUpdatedAtLocal = source.ModelIqSourceUpdatedAtLocal;
         target.ModelIqSourceUpdatedAtKnown = source.ModelIqSourceUpdatedAtKnown;
+        target.ModelIqBenchmark = source.ModelIqBenchmark;
         target.ModelIqStatus = source.ModelIqStatus;
         target.ModelIqPassRatePercent = source.ModelIqPassRatePercent;
         target.ModelIqPassed = source.ModelIqPassed;
@@ -4758,7 +4769,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                 }
 
                 // current.json remains a compatibility source for reset-window state, while the
-                // website's schema-3 benchmark cache owns model scores and efficiency inputs.
+                // website's reviewed four-task summary owns model scores and round totals.
                 CopyCodexModelIqSnapshot(snapshot, intelligenceSnapshot);
                 catalogUpdate = MergeCodexRadarModelCatalogUpdates(
                     catalogUpdate,
@@ -4786,7 +4797,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                 }
 
                 // Homepage HTML is not an IQ source. It may only fill speed-window, confirmed-reset
-                // event, and legacy Reset Radar judgement fields left unknown by JSON adapters.
+                // event, and paired STATUS/legacy judgement fields left unknown by JSON adapters.
                 bool fallbackContributed = FillUnknownCodexRadarFields(snapshot, htmlSnapshot);
                 catalogUpdate = MergeCodexRadarModelCatalogUpdates(catalogUpdate, htmlCatalogUpdate);
                 parsed = parsed || fallbackContributed;
@@ -4808,6 +4819,10 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             (snapshot.ResetRadarKnown || snapshot.ResetEventKnown)
                 ? null
                 : "MISSING";
+        if (snapshot != null && readHealth.IqFailure != null)
+        {
+            snapshot.ModelIqRefreshSucceeded = false;
+        }
         ExpireCodexRadarResetJudgementIfStale(snapshot, DateTime.Now);
         health = GetCodexRadarSnapshotHealth(snapshot);
         return true;
@@ -5964,7 +5979,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         // labels from being mistaken for status data if the surrounding homepage evolves.
         Match sectionMatch = Regex.Match(
             content,
-            "<section\\s+([^>]*class=\"[^\"]*\\breset-judgement\\b[^\"]*\"[^>]*)>(.*?)</section>",
+            "<section\\s+([^>]*(?:class=\"[^\"]*\\breset-judgement\\b[^\"]*\"|id=\"quota-reset-status\")[^>]*)>(.*?)</section>",
             RegexOptions.IgnoreCase | RegexOptions.Singleline);
         if (!sectionMatch.Success)
         {
@@ -5979,7 +5994,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         string hardResetDescription = string.Empty;
         MatchCollection cards = Regex.Matches(
             section,
-            "<article\\s+([^>]*class=\"[^\"]*\\breset-judgement-card\\b[^\"]*\"[^>]*)>(.*?)</article>",
+            "<article\\s+([^>]*class=\"[^\"]*\\b(?:reset-judgement-card|qr-track)\\b[^\"]*\"[^>]*)>(.*?)</article>",
             RegexOptions.IgnoreCase | RegexOptions.Singleline);
         for (int i = 0; i < cards.Count; i++)
         {
@@ -5999,6 +6014,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             }
 
             string track = GetCodexRadarHtmlAttribute(cardAttributes, "data-reset-track");
+            if (track.Length == 0) track = GetCodexRadarHtmlAttribute(cardAttributes, "data-qr-track");
             string label = labelMatch.Success
                 ? NormalizeCodexRadarHtmlText(labelMatch.Groups[1].Value)
                 : string.Empty;
@@ -6014,7 +6030,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             string summary = NormalizeCodexRadarHtmlText(judgementMatch.Groups[1].Value);
             Match stateMatch = Regex.Match(
                 card,
-                "<em\\s+[^>]*class=\"[^\"]*\\breset-judgement-state\\b[^\"]*\"[^>]*>(.*?)</em>",
+                "<em\\s+[^>]*class=\"[^\"]*\\b(?:reset-judgement-state|qr-state)\\b[^\"]*\"[^>]*>(.*?)</em>",
                 RegexOptions.IgnoreCase | RegexOptions.Singleline);
             Match paragraphMatch = Regex.Match(
                 card,
@@ -6078,6 +6094,19 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         }
         else
         {
+            // The current STATUS section timestamps its paired tracks in one qr-updated time.
+            // Do not use source-post times (or fetch time) to renew this state, and do not turn
+            // banked_reset into a ResetEvent: issuing a card does not reset an account's balance.
+            Match statusUpdated = Regex.Match(section,
+                "<p[^>]*class=\"[^\"]*\\bqr-updated\\b[^\"]*\"[^>]*>.*?<time\\s+([^>]*)>",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            if (statusUpdated.Success && TryGetCodexRadarHtmlDateAttribute(
+                statusUpdated.Groups[1].Value, "datetime", out updatedLocal))
+            {
+                snapshot.ResetRadarUpdatedAtLocal = updatedLocal;
+                snapshot.ResetRadarUpdatedAtKnown = true;
+                return;
+            }
             Match updatedMatch = Regex.Match(
                 section,
                 "重置雷达\\s*<em[^>]*>\\s*(?:事件更新\\s*)?(\\d{1,2})月(\\d{1,2})日\\s*(\\d{1,2})[:：](\\d{2})(?:\\s*更新)?",
@@ -7934,6 +7963,11 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
 
     private static void MergeCodexModelIqHistory(CodexRadarSnapshot target, CodexRadarSnapshot source)
     {
+        if (target != null && source != null &&
+            !string.Equals(target.ModelIqBenchmark ?? string.Empty, source.ModelIqBenchmark ?? string.Empty, StringComparison.Ordinal))
+        {
+            return; // A benchmark change is not a change in model performance or token efficiency.
+        }
         if (target == null)
         {
             return;
@@ -9261,13 +9295,24 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                     GetCacheValue(values, prefix + "History", string.Empty));
                 snapshot.CodexIqModels = ParseCodexIqBoardModels(
                     GetCacheValue(values, prefix + "IqBoardModels", string.Empty));
-                UpsertCodexModelHistoryPoint(
-                    snapshot.ModelIqHistory,
-                    snapshot.ModelIqDataDateLocal.Date.AddHours(snapshot.ModelIqDataWindowStartHourLocal >= 12 ? 12 : 0),
-                    snapshot.ModelIqPassRatePercent);
+                if (snapshot.ModelIqBenchmark != CodexRadarFourTaskProtocol)
+                {
+                    // Only legacy batches use half-day buckets. A reviewed round already carries
+                    // its actual completion point; loading it must not invent a second sample.
+                    UpsertCodexModelHistoryPoint(
+                        snapshot.ModelIqHistory,
+                        snapshot.ModelIqDataDateLocal.Date.AddHours(snapshot.ModelIqDataWindowStartHourLocal >= 12 ? 12 : 0),
+                        snapshot.ModelIqPassRatePercent);
+                }
                 snapshot.ModelIqHistory = NormalizeCodexModelHistory(snapshot.ModelIqHistory);
                 snapshot.ModelIqRefreshSucceeded = false;
                 snapshot.ModelIqKnown = true;
+                if (snapshot.ModelIqBenchmark == CodexRadarFourTaskProtocol)
+                {
+                    snapshot.ModelIqPassedKnown = false;
+                    snapshot.ModelIqPassed = 0;
+                    snapshot.ModelIqValidTasks = 0;
+                }
                 ExpireCodexRadarResetJudgementIfStale(snapshot, DateTime.Now);
                 return snapshot;
             }
@@ -9370,6 +9415,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         CodexRadarSnapshot snapshot)
     {
         values[prefix + "ContentSignature"] = BuildCodexModelIqContentSignature(snapshot);
+        values[prefix + "Benchmark"] = snapshot.ModelIqBenchmark ?? string.Empty;
         values[prefix + "CheckedAtUtc"] = snapshot.CheckedAtKnown
             ? snapshot.CheckedAtLocal.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture)
             : string.Empty;
@@ -9398,6 +9444,13 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
     {
         snapshot.ModelIqCachedContentSignature =
             GetCacheValue(values, prefix + "ContentSignature", string.Empty);
+        snapshot.ModelIqBenchmark = GetCacheValue(values, prefix + "Benchmark", string.Empty);
+        if (snapshot.ModelIqBenchmark == CodexRadarFourTaskProtocol)
+        {
+            snapshot.ModelIqPassedKnown = false;
+            snapshot.ModelIqPassed = 0;
+            snapshot.ModelIqValidTasks = 0;
+        }
         DateTime checkedAtUtc;
         if (TryReadCacheUtc(values, prefix + "CheckedAtUtc", out checkedAtUtc))
         {
@@ -11566,6 +11619,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
     {
         RadarClockDial.RunSelfTest();
         RunCodexRadarIntelligenceAdapterSelfTest();
+        RunCodexRadarCurrentContractSelfTest();
         RunCodexModelIqRefreshMarkerSelfTest();
         RunCodexRadarCacheHardeningSelfTest();
         RunClaudeQuotaCacheCompletenessSelfTest();

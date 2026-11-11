@@ -1,6 +1,6 @@
 # 组件刷新规则
 
-适用版本：2.0.1.17
+适用版本：2.0.1.20
 
 本文是全项目刷新间隔、timer 所有权、手动刷新、网络事件、单飞、冷却和暂停恢复策略的唯一事实源。
 
@@ -115,7 +115,7 @@ DNS 检测：
 - 各来源单飞；Claude 官方 usage 的消费者 join 同一 scheduler 请求，同一 Statuspage serviceKey、DeepSeek service 和 DeepSeek balance 请求各只发一次。
 - Claude usage 只有两组百分比、两组 reset 与可信来源时间均完整且新鲜时才提交；部分结果进入失败退避并保留 last-good。
 - Radar 网站同内容保留原数据时间，不能用抓取时间伪造新批次。
-- `current.json` schema 2 是模型 IQ 主源；HTML 仅在速蹬窗口缺失时补该窗口，不读取已删除的 model-ratings 或 quota_radar 链。
+- IQ 主源为官网四项基准摘要，`current.json` 保留窗口/RSS/兼容回退；失败时不覆盖 last-good 新基准。HTML 可补窗口、可见模型、确认重置及 STATUS 双轨；来源、单位和缓存边界见 `Docs/CodexRadar-Architecture.md`，不读取已删除的 model-ratings 或 quota_radar 链。
 - provider 与 reset-credit 请求双向错峰至少 10 s。
 - 新服务错误经 10 s `ServiceAlertDebouncer` 稳定后发布，恢复立即清除；family 切换不继承另一 family 错误。
 - AI 请求保护命中时不读凭据、不发 OpenAI/ChatGPT/Claude/Anthropic 请求。

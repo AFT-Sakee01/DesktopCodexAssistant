@@ -12,6 +12,7 @@ internal sealed class CodexIqBoardSnapshot
     public string SelectedModelKey { get; set; }
     public string SelectedModelLabel { get; set; }
     public bool SourceStale { get; set; }
+    public bool RoundTotals { get; set; }
     public string SourceStatus { get; set; }
     public readonly List<CodexIqBoardModelPoint> Models = new List<CodexIqBoardModelPoint>();
     public readonly List<CodexIqBoardTrendPoint> Trends = new List<CodexIqBoardTrendPoint>();
@@ -45,6 +46,7 @@ internal sealed class CodexIqBoardSnapshot
         clone.SelectedModelKey = this.SelectedModelKey ?? string.Empty;
         clone.SelectedModelLabel = this.SelectedModelLabel ?? string.Empty;
         clone.SourceStale = this.SourceStale;
+        clone.RoundTotals = this.RoundTotals;
         clone.SourceStatus = this.SourceStatus ?? string.Empty;
         for (int i = 0; i < this.Models.Count; i++)
         {

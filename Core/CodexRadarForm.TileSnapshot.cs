@@ -115,6 +115,7 @@ internal sealed partial class CodexRadarForm
             if (radar != null)
             {
                 board.SourceStale = radar.ModelIqKnown && !radar.ModelIqRefreshSucceeded;
+                board.RoundTotals = radar.ModelIqBenchmark == CodexRadarFourTaskProtocol;
                 board.SourceStatus = board.SourceStale ? "缓存数据" : string.Empty;
                 board.UpdatedKnown = radar.ModelIqSourceUpdatedAtKnown || radar.CheckedAtKnown;
                 board.UpdatedLocal = radar.ModelIqSourceUpdatedAtKnown

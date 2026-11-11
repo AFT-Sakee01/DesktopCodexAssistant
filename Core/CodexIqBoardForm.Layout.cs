@@ -271,7 +271,7 @@ internal sealed partial class CodexIqBoardForm
                     ? "缓存数据"
                     : this.snapshot.SourceStatus);
             }
-            g.DrawString(updated + "   SOL · TERRA · LUNA", smallFont, muted, meta, far);
+            g.DrawString(updated + "   ASTRA · SOL · TERRA · LUNA", smallFont, muted, meta, far);
         }
     }
 
@@ -295,8 +295,8 @@ internal sealed partial class CodexIqBoardForm
         using (StringFormat near = CreateFormat(StringAlignment.Near, StringTrimming.EllipsisCharacter))
         using (StringFormat far = CreateFormat(StringAlignment.Far, StringTrimming.EllipsisCharacter))
         {
-            g.DrawString("IQ × 单任务费用", bodyBold, text, title, near);
-            g.DrawString("圆点大小 = 有效题数", smallFont, muted, title, far);
+            g.DrawString(this.snapshot.RoundTotals ? "四项加权 IQ × 整轮费用" : "IQ × 单任务费用", bodyBold, text, title, near);
+            g.DrawString(this.snapshot.RoundTotals ? "同轮加权成绩" : "圆点大小 = 有效题数", smallFont, muted, title, far);
         }
 
         Rectangle plot = new Rectangle(
@@ -388,7 +388,7 @@ internal sealed partial class CodexIqBoardForm
         using (SolidBrush muted = new SolidBrush(DesignTokens.Colors.GlyphMuted))
         using (StringFormat center = CreateFormat(StringAlignment.Center, StringTrimming.None))
         {
-            g.DrawString("平均费用 / task (USD)", smallFont, muted, new RectangleF(plot.Left, plot.Bottom + S(4), plot.Width, S(18)), center);
+            g.DrawString(this.snapshot.RoundTotals ? "整轮参考/等效费用 (USD)" : "平均费用 / task (USD)", smallFont, muted, new RectangleF(plot.Left, plot.Bottom + S(4), plot.Width, S(18)), center);
         }
     }
 
@@ -513,7 +513,7 @@ internal sealed partial class CodexIqBoardForm
             string pass = leader.ValidTasks > 0.0
                 ? leader.Passed.ToString("0", CultureInfo.InvariantCulture) + "/" + leader.ValidTasks.ToString("0", CultureInfo.InvariantCulture)
                 : "—";
-            string detail = "$" + leader.AverageCostUsd.ToString("0.0", CultureInfo.InvariantCulture) + " / task\n" +
+            string detail = "$" + leader.AverageCostUsd.ToString("0.0", CultureInfo.InvariantCulture) + (this.snapshot.RoundTotals ? " / round\n" : " / task\n") +
                 FormatDuration(leader.AverageTaskSeconds) + "  ·  " + pass;
             g.DrawString(detail, smallFont, muted, details, far);
         }
@@ -819,6 +819,11 @@ internal sealed partial class CodexIqBoardForm
 
     private static Color ResolveFamilyColor(string family)
     {
+        if (string.Equals(family, "Astra", StringComparison.OrdinalIgnoreCase))
+        {
+            return DesignTokens.Colors.Accent;
+        }
+
         if (string.Equals(family, "Sol", StringComparison.OrdinalIgnoreCase))
         {
             return DesignTokens.Colors.Warning;
@@ -850,6 +855,12 @@ internal sealed partial class CodexIqBoardForm
             return string.Empty;
         }
 
+        // Multiple generations of the same family now coexist in the reviewed round. The
+        // canonical label retains that version; family + effort alone would alias 6 and 6.1.
+        if (!string.IsNullOrWhiteSpace(point.Label))
+        {
+            return point.Label.Replace("GPT-", string.Empty).Trim();
+        }
         string family = string.IsNullOrEmpty(point.Family) ? "Model" : point.Family;
         string effort = string.IsNullOrEmpty(point.Effort) ? string.Empty : " " + point.Effort;
         return family + effort;
@@ -893,6 +904,11 @@ internal sealed partial class CodexIqBoardForm
 
     internal static void RunSelfTest()
     {
+        if (ResolveFamilyColor("Astra") == DesignTokens.Colors.GlyphMuted ||
+            BuildPointLabel(new CodexIqBoardModelPoint { Label = "GPT-6.1 Sol low" }) != "6.1 Sol low")
+        {
+            throw new InvalidOperationException("Codex IQ Astra/versioned label contract failed.");
+        }
         List<CodexIqBoardModelPoint> models = new List<CodexIqBoardModelPoint>
         {
             new CodexIqBoardModelPoint { Key = "sol", Family = "Sol", Iq = 95.0, ValidTasks = 100 },

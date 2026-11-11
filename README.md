@@ -1,6 +1,6 @@
 # Desktop Codex Assistant（UX3407N / UX3607O 专调版）
 
-适用版本：2.0.1.17
+适用版本：2.0.1.20
 
 A Windows-on-Arm desktop workspace for AI-assisted development: thirteen right-edge metric/quota tiles, nine left-edge dock tabs and boards, an operation panel, and an on-demand settings window. Sampling and Radar coordination run in hidden owners. Tuned for ASUS UX3407N / UX3607O; ARM64 is the formal build target.
 
@@ -96,7 +96,7 @@ DesktopCodexAssistant.exe --guard power saver off
 
 | 服务 | 用途 |
 |---|---|
-| [Codex Radar](https://codexradar.com/)（codexradar.com） | Codex 公共状态、模型 IQ、速蹬窗口、重置事件与 RSS；`/data/intelligence-efficiency.json` schema 3 的 `points[].iq` 与效率字段是 IQ 主源，`api.codexradar.com/api/v1/radar-insights` 为独立场景建议/告警，旧 `comprehensive_points` 仅作兼容；`current.json` 保留窗口、RSS 和兼容回退，首页补缺失窗口、当前可见模型、已确认重置及仍存在的成对判断 |
+| [Codex Radar](https://codexradar.com/)（codexradar.com） | Codex 公共状态、模型 IQ、速蹬窗口、重置事件与 RSS；IQ 主源为官网 `/data/codex-four-task-summary.json` 四项加权 150 分制，费用与耗时按整轮展示，未提供的 token/通过数不推算；`current.json` 保留窗口、RSS 和兼容回退，但失败时不覆盖已缓存的新基准成绩。首页 STATUS 双轨判断与 Banked 卡分开解析，来源和缓存边界见 Radar 架构 owner |
 | [OpenAI Status](https://status.openai.com/) | OpenAI 官方服务状态（Statuspage v2 API） |
 | [Anthropic Status](https://status.claude.com/) | Claude 官方服务状态（Statuspage v2 API） |
 | [DeepSeek API](https://api.deepseek.com/) | 无凭据服务可达性探测；另可选使用用户配置的 DPAPI 加密 API Key 读取官方余额 |

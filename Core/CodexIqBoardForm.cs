@@ -426,7 +426,7 @@ internal sealed partial class CodexIqBoardForm : LayeredWidgetFormBase
         key.Append(value.SelectedModelKey ?? string.Empty).Append('|')
             .Append(value.SelectedModelLabel ?? string.Empty).Append('|')
             .Append(value.SourceStale ? '1' : '0').Append(':')
-            .Append(value.SourceStatus ?? string.Empty).Append('|');
+            .Append(value.SourceStatus ?? string.Empty).Append('|').Append(value.RoundTotals ? '1' : '0');
         for (int i = 0; i < value.Models.Count; i++)
         {
             CodexIqBoardModelPoint point = value.Models[i];
