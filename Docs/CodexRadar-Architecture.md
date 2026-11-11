@@ -112,6 +112,8 @@ family 选择只影响 provider 调度优先级和相关服务语义，不决定
 
 首页 HTML 只补结构化数据缺少的窗口、可见模型、带“真实发布时间”的“已确认重置”和成对判断。当前 STATUS 使用 `quota-reset-status`、`qr-track` / `data-qr-track` 的 `hard_reset` 与 `banked_reset`，并从 `qr-updated` 的 `time[datetime]` 读取共享更新时间；同时兼容旧 `reset-judgement` / `data-reset-track`。两轨与来源时间完整才原子发布，最多保留 7 天；TTL 只能按上游更新时间，不能由 IQ 抓取或 SavedUtc 续期。Banked 2/2 表示卡发放，不构成硬重置事件、额度恢复证据或新的保护窗口。硬重置事件仍须既有带标签的完成确认或 RSS 证据；确认帖时间不是每个账户实际到账时刻。区块缺失或过期时显示官网暂无判断。数据来源与单位的回归由 `RunCodexRadarCurrentContractSelfTest()`（`--test-layout`）守护。
 
+首页嵌入任务画廊后可能超过通用 HTML 的 2 MiB 上限，因此仅 Radar 的生产 HTML 与诊断请求采用 `CodexRadarHtmlMaxBytes = 4 * 1024 * 1024`；仍使用 `BoundedHttpTextReader` 的严格 UTF-8、总时限、禁止重定向与超限拒绝。其他 HTML reader 的 2 MiB 和公共 JSON 的 1 MiB 限制不变。
+
 分布式 Radar 的 `comparisons` 键可能附加 `_distributed` 等来源后缀。适配器先尝试精确键，再根据节点自身的 model 与 reasoning effort 生成稳定模型键；只有唯一匹配才接受，重复歧义时 fail closed。看板的 `Current` 标记跟随用户选择的稳定模型键，而不是固定跟随 `latest` 根节点。上游 `recent_days` ISO 时间戳按秒保留并以本地 ISO 秒精度写入缓存，旧版 `yyyy-MM-dd-am/pm` 历史仍可读取；来源任务数使用 10000 的防御上限，不再受手动校验设置的 100 条上限截断。
 
 Codex 的模型选择、IQ、评分、效率、通知状态与 `Codex IQ` board 均留在 Codex 侧。Claude family 不参与公共 Radar 请求、模型目录、模型自动切换或数据周期判定。刷新周期与重试规则只在 `Docs/Component-Refresh-Rules.md` 维护。

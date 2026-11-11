@@ -32,6 +32,9 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
     private const int OpenAiStatusTimeoutMs = 10000;
     private const string CodexRadarStatusUrl = "https://codexradar.com/current.json";
     private const string CodexRadarHomeUrl = "https://codexradar.com/";
+    // The public homepage now embeds the reviewed task gallery (>2 MiB). Keep a separate,
+    // finite 4 MiB budget for this known origin; other HTML readers retain their 2 MiB limit.
+    private const int CodexRadarHtmlMaxBytes = 4 * 1024 * 1024;
     private const string CodexRadarFullApiUrl = "https://codexradar.com/api/v1/current";
     // Keep probes enabled because the compact one-line API summary consumes their states.
     private static readonly bool ServiceHealthProbeEnabled = true;
@@ -5043,7 +5046,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
 
             int maxBytes = accept != null &&
                 accept.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) >= 0
-                    ? BoundedHttpTextReader.HtmlMaxBytes
+                    ? CodexRadarHtmlMaxBytes
                     : BoundedHttpTextReader.PublicJsonMaxBytes;
             BoundedHttpTextResult response = BoundedHttpTextReader.Execute(
                 request,
@@ -5340,7 +5343,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             request.Headers["Pragma"] = "no-cache";
 
             int maxBytes = accept != null && accept.IndexOf("text/html", StringComparison.OrdinalIgnoreCase) >= 0
-                ? BoundedHttpTextReader.HtmlMaxBytes
+                ? CodexRadarHtmlMaxBytes
                 : (accept != null && (accept.IndexOf("rss", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     accept.IndexOf("xml", StringComparison.OrdinalIgnoreCase) >= 0)
                     ? BoundedHttpTextReader.RssMaxBytes
