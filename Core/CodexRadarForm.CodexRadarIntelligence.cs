@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using System.Threading;
+using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
 internal sealed partial class CodexRadarForm
@@ -273,8 +274,9 @@ internal sealed partial class CodexRadarForm
         snapshot = null;
         catalogUpdate = null;
         DateTime completedLocal;
+        string roundId = GetQuotaString(root, "round_id");
         if (!string.Equals(GetQuotaString(root, "protocol"), CodexRadarFourTaskProtocol, StringComparison.Ordinal) ||
-            string.IsNullOrWhiteSpace(GetQuotaString(root, "round_id")) ||
+            !Regex.IsMatch(roundId, "\\A[A-Za-z0-9][A-Za-z0-9._-]{0,159}\\z", RegexOptions.CultureInvariant) ||
             !TryGetQuotaDate(GetQuotaObject(root, "author_test_interval"), "completed_at", out completedLocal))
         {
             return false;
@@ -322,6 +324,7 @@ internal sealed partial class CodexRadarForm
         CodexRadarSnapshot candidate = CodexRadarSnapshot.CreateDefault();
         if (!TryApplyCodexModelIqStatus(SelectCodexModelIqRoot(modelIq, modelKey), candidate)) return false;
         candidate.ModelIqBenchmark = CodexRadarFourTaskProtocol;
+        candidate.ModelIqRoundId = roundId;
         candidate.ModelIqPassedKnown = false;
         candidate.ModelIqPassed = 0;
         candidate.ModelIqValidTasks = 0;
@@ -575,7 +578,7 @@ internal sealed partial class CodexRadarForm
         CodexRadarSnapshot snapshot;
         CodexRadarModelCatalogUpdate update;
         if (!TryParseCodexRadarIntelligenceStatus(metrics, string.Empty, "gpt_61_terra_max", false, out snapshot, out update) ||
-            snapshot.ModelIqBenchmark != CodexRadarFourTaskProtocol || snapshot.CodexIqModels.Count != 2 ||
+            snapshot.ModelIqBenchmark != CodexRadarFourTaskProtocol || snapshot.ModelIqRoundId != "test" || snapshot.CodexIqModels.Count != 2 ||
             !snapshot.CodexIqModels[1].Current || Math.Abs(snapshot.CodexIqModels[1].Iq - 136.5) > 0.001 ||
             Math.Abs(snapshot.CodexIqModels[1].AverageTaskSeconds - 1844.1) > 0.001 ||
             snapshot.ModelIqPassedKnown || snapshot.ModelIqValidTasks != 0 || snapshot.ModelIqEfficiencyKnown ||
@@ -589,10 +592,28 @@ internal sealed partial class CodexRadarForm
         if (snapshot.ModelIqHistory.Count != historyCount)
             throw new InvalidOperationException("Codex Radar mixed different benchmark histories.");
         previous = snapshot.Clone();
+        previous.ModelIqRoundId = "different-round-same-protocol";
+        if (BuildCodexModelIqContentSignature(snapshot) == BuildCodexModelIqContentSignature(previous))
+            throw new InvalidOperationException("Codex Radar content marker omitted round identity.");
+        previous.ModelIqHistory.Add(new CodexModelHistoryPoint { DateLocal = DateTime.Now.AddDays(-1), Score = 98 });
+        MergeCodexModelIqHistory(snapshot, previous);
+        if (snapshot.ModelIqHistory.Count != historyCount)
+            throw new InvalidOperationException("Codex Radar mixed different rounds under an unchanged protocol.");
+        previous.ModelIqRoundId = snapshot.ModelIqRoundId;
+        MergeCodexModelIqHistory(snapshot, previous);
+        if (snapshot.ModelIqHistory.Count != historyCount + 1)
+            throw new InvalidOperationException("Codex Radar rejected history within the same reviewed round.");
+        previous.ModelIqRoundId = string.Empty;
+        int mergedCount = snapshot.ModelIqHistory.Count;
+        previous.ModelIqHistory.Add(new CodexModelHistoryPoint { DateLocal = DateTime.Now.AddDays(-2), Score = 90 });
+        MergeCodexModelIqHistory(snapshot, previous);
+        if (snapshot.ModelIqHistory.Count != mergedCount)
+            throw new InvalidOperationException("Codex Radar trusted a legacy cache without round identity.");
+        previous = snapshot.Clone();
         CodexRadarSnapshot failedRefresh = CodexRadarSnapshot.CreateDefault();
         failedRefresh.ModelIqKnown = true;
         PreserveCodexModelIqSnapshot(failedRefresh, previous);
-        if (failedRefresh.ModelIqBenchmark != CodexRadarFourTaskProtocol || failedRefresh.ModelIqRefreshSucceeded)
+        if (failedRefresh.ModelIqBenchmark != CodexRadarFourTaskProtocol || failedRefresh.ModelIqRoundId != "test" || failedRefresh.ModelIqRefreshSucceeded)
             throw new InvalidOperationException("Codex Radar failed refresh lost last-good round or hid stale state.");
 
         string[] rejected = { metrics.Replace("weighted-150-v2", "weighted-150-v3"),
@@ -600,7 +621,9 @@ internal sealed partial class CodexRadarForm
             metrics.Replace("completed_at", "not_completed_at"),
             metrics.Replace("\"effort\":\"medium\"", "\"effort\":\"\""),
             metrics.Replace("136.5", "\"NaN\""), metrics.Replace("1.92", "\"Infinity\""),
-            metrics.Replace("1844.1", "-1"), metrics.Replace("api_equivalent_estimate", "unknown") };
+            metrics.Replace("1844.1", "-1"), metrics.Replace("api_equivalent_estimate", "unknown"),
+            metrics.Replace("\"round_id\":\"test\"", "\"round_id\":\"\""),
+            metrics.Replace("\"round_id\":\"test\"", "\"round_id\":\"bad\\ncache=value\"") };
         for (int i = 0; i < rejected.Length; i++)
             if (TryParseCodexRadarIntelligenceStatus(rejected[i], string.Empty, "gpt_6_astra_medium", false, out snapshot, out update))
                 throw new InvalidOperationException("Codex Radar accepted an invalid four-task contract.");
@@ -619,7 +642,22 @@ internal sealed partial class CodexRadarForm
             throw new InvalidOperationException("Codex Radar paired STATUS tracks failed or card issuance became a hard reset.");
         if (TryParseCodexRadarHtmlFallbackStatus(html.Replace("data-qr-track=\"hard_reset\"", "data-qr-track=\"other\"").Replace("硬重置", "other"), out snapshot))
             throw new InvalidOperationException("Codex Radar accepted an incomplete STATUS pair.");
-        Console.WriteLine("Codex Radar current public contracts: PASS four-task units, benchmark boundary, paired reset tracks");
+        string confirmedHtml = "<section id=\"quota-reset-status\" class=\"qr-status\">" +
+            "<p class=\"qr-updated\">页面更新 <time datetime=\"2026-11-15T07:27:49Z\">11-15</time></p>" +
+            "<article class=\"qr-track\" data-qr-track=\"hard_reset\" data-qr-state=\"completed\">" +
+            "<p><span>最近一次额度重置</span></p><strong>Day 23 重置完成</strong>" +
+            "<p class=\"qr-confirmation\">官方于 2026-10-28 确认完成</p></article>" +
+            "<article class=\"qr-track\" data-qr-track=\"banked_reset\" data-qr-state=\"completed\">" +
+            "<p><span>最近一次重置卡发放</span></p><strong>已发卡</strong>" +
+            "<p class=\"qr-confirmation\">2026-11-13 官方宣布启动，站长确认已发卡。</p></article></section>";
+        if (!TryParseCodexRadarHtmlFallbackStatus(confirmedHtml, out snapshot) || !snapshot.ResetRadarKnown || snapshot.ResetEventKnown ||
+            snapshot.ResetCardStatus != "已发卡" || snapshot.ResetCardDescription != "2026-11-13 官方宣布启动，站长确认已发卡。" ||
+            snapshot.HardResetStatus != "已完成" || snapshot.HardResetDescription != "Day 23 重置完成 · 官方于 2026-10-28 确认完成" ||
+            snapshot.ResetRadarUpdatedAtLocal.ToUniversalTime() != new DateTime(2026, 11, 15, 7, 27, 49, DateTimeKind.Utc))
+            throw new InvalidOperationException("Codex Radar dated confirmations fell back to column labels or invented a reset event.");
+        if (TryParseCodexRadarHtmlFallbackStatus(confirmedHtml.Replace("qr-confirmation", "unrecognized"), out snapshot))
+            throw new InvalidOperationException("Codex Radar accepted structured tracks without confirmations.");
+        Console.WriteLine("Codex Radar current public contracts: PASS four-task units, round boundary, paired reset tracks and confirmations");
     }
 
     private static void RunCodexRadarIntelligenceAdapterSelfTest()

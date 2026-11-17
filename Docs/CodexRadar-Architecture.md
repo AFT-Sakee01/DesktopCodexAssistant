@@ -1,6 +1,6 @@
 # Codex / Claude Radar 数据所有者架构
 
-适用版本：2.0.1.20
+适用版本：2.0.1.21
 
 本文说明 `CodexRadarForm` 作为永久 headless owner 时的 Codex 公共 Radar、Codex/Claude 官方额度、服务健康、任务状态和只读投影。
 
@@ -108,11 +108,13 @@ family 选择只影响 provider 调度优先级和相关服务语义，不决定
 
 只有 Codex family 读取公共 Radar 数据与模型目录。当前权威 IQ 源与官网主图一致，为 `https://codexradar.com/data/codex-four-task-summary.json`。`TryParseCodexRadarFourTaskStatus()` 只接受协议 `codex-four-weighted-150-v2`、非空 `round_id`、完整轮次完成时间与唯一 Codex 模型/effort 行；读取 `score150`（0–150）、`cost_usd`、`model_elapsed_seconds`，并校验费用种类。费用与耗时均为整轮值，不是旧 DeepSWE 单题均值；沿用既有 DTO 数值字段但用 `ModelIqBenchmark` / `CodexIqBoardSnapshot.RoundTotals` 跨缓存、克隆和原子发布传递单位语义。网站没有公开的通过数、有效题数、token 与 token 效率保持未知，不从加权分数推算。Astra 使用独立强调色，点与 LEADER 标签保留版本，避免 6 / 6.1 同 family、同 effort 混淆。
 
-来源时间采用 `author_test_interval.completed_at`，抓取时间只表示 transport；内容签名含协议及来源时间。协议换代时不拼接旧基准历史，缓存读回不补半日伪样本。新 IQ 请求失败时保留已缓存的四项基准成绩，并保留失败/缓存标记，不能用旧 `current.json` IQ 覆盖。`current.json` schema 2 继续负责窗口、RSS 和无新基准缓存时的兼容回退。旧 schema-3 / legacy comprehensive 解析仅留作兼容与诊断；正常 IQ 刷新不再请求独立 `radar-insights`。四项测试名单与首页可见模型都不是完整可用性目录，只补已见项，不推进其它模型的缺失计数。
+来源时间采用 `author_test_interval.completed_at`，抓取时间只表示 transport；内容签名含协议、`ModelIqRoundId` 及来源时间，RoundId 随克隆、Copy 和磁盘缓存传递。相同协议号也可能改变题目、评分规则和执行环境；官网趋势另按 compatibility_key 分组，而摘要没有该比较证据。因此客户端保守地只合并同一 round_id 的历史，不跨轮串接；旧缓存缺少 RoundId 时保留最后分数和模型名单但不发布其不明来源趋势。缓存读回不补半日伪样本。新 IQ 请求失败时保留已缓存的四项基准成绩，并保留失败/缓存标记，不能用旧 `current.json` IQ 覆盖。`current.json` schema 2 继续负责窗口、RSS 和无新基准缓存时的兼容回退。旧 schema-3 / legacy comprehensive 解析仅留作兼容与诊断；正常 IQ 刷新不再请求独立 `radar-insights`。四项测试名单与首页可见模型都不是完整可用性目录，只补已见项，不推进其它模型的缺失计数。
 
 首页 HTML 只补结构化数据缺少的窗口、可见模型、带“真实发布时间”的“已确认重置”和成对判断。当前 STATUS 使用 `quota-reset-status`、`qr-track` / `data-qr-track` 的 `hard_reset` 与 `banked_reset`，并从 `qr-updated` 的 `time[datetime]` 读取共享更新时间；同时兼容旧 `reset-judgement` / `data-reset-track`。两轨与来源时间完整才原子发布，最多保留 7 天；TTL 只能按上游更新时间，不能由 IQ 抓取或 SavedUtc 续期。Banked 2/2 表示卡发放，不构成硬重置事件、额度恢复证据或新的保护窗口。硬重置事件仍须既有带标签的完成确认或 RSS 证据；确认帖时间不是每个账户实际到账时刻。区块缺失或过期时显示官网暂无判断。数据来源与单位的回归由 `RunCodexRadarCurrentContractSelfTest()`（`--test-layout`）守护。
 
 首页嵌入任务画廊后可能超过通用 HTML 的 2 MiB 上限，因此仅 Radar 的生产 HTML 与诊断请求采用 `CodexRadarHtmlMaxBytes = 4 * 1024 * 1024`；仍使用 `BoundedHttpTextReader` 的严格 UTF-8、总时限、禁止重定向与超限拒绝。其他 HTML reader 的 2 MiB 和公共 JSON 的 1 MiB 限制不变。
+
+STATUS 没有 `qr-state` 徽章时，采用标题与 `qr-confirmation` 的日期说明，不能把第一个段落中的栏目标签当成结论。`hard_reset` 明确 `data-qr-state=completed` 时压缩状态为“已完成”，完整 Day 标题与确认说明进入全宽拟合行，避免长标题在状态槽被省略；banked_reset 保留官网“已发卡”标题与确认句。缺少日期说明的结构化新轨道不发布，仍兼容有徽章的旧 STATUS 和 legacy judgement。
 
 分布式 Radar 的 `comparisons` 键可能附加 `_distributed` 等来源后缀。适配器先尝试精确键，再根据节点自身的 model 与 reasoning effort 生成稳定模型键；只有唯一匹配才接受，重复歧义时 fail closed。看板的 `Current` 标记跟随用户选择的稳定模型键，而不是固定跟随 `latest` 根节点。上游 `recent_days` ISO 时间戳按秒保留并以本地 ISO 秒精度写入缓存，旧版 `yyyy-MM-dd-am/pm` 历史仍可读取；来源任务数使用 10000 的防御上限，不再受手动校验设置的 100 条上限截断。
 
