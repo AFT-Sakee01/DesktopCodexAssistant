@@ -431,6 +431,8 @@ internal sealed partial class WidgetForm
             this.captionOverlay.SetDisplaySuspended(false);
         }
 
+        SetCenterClockDisplaySuspended(false);
+
 
         if (this.metricTileExpandForm != null && !this.metricTileExpandForm.IsDisposed)
         {

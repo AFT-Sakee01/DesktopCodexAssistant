@@ -1,10 +1,10 @@
 # Desktop Codex Assistant（UX3407N / UX3607O 专调版）
 
-适用版本：2.0.1.21
+适用版本：2.0.1.22
 
-A Windows-on-Arm desktop workspace for AI-assisted development: thirteen right-edge metric/quota tiles, nine left-edge dock tabs and boards, an operation panel, and an on-demand settings window. Sampling and Radar coordination run in hidden owners. Tuned for ASUS UX3407N / UX3607O; ARM64 is the formal build target.
+A Windows-on-Arm desktop workspace for AI-assisted development: thirteen right-edge metric/quota tiles, nine left-edge dock tabs and boards, a centre widget section with a clock, an operation panel, and an on-demand settings window. Sampling and Radar coordination run in hidden owners. Tuned for ASUS UX3407N / UX3607O; ARM64 is the formal build target.
 
-本程序把 AI 辅助开发时最常盯的信息固定到桌面两侧：右侧 13 个独立指标方块，左侧 9 个停靠标签/看板，另有操作面板与按需打开的设置窗口。`WidgetForm` 只做隐藏协调，`CodexRadarForm` 与 `PowerThermalForm` 只做永久 headless 数据所有者；它们不再作为可见窗口。整个项目由 AI 编写与维护——OpenAI Codex 主创，Anthropic Claude（Opus / Fable）参与功能开发、审查与修复。
+本程序把 AI 辅助开发时最常盯的信息固定到桌面两侧：右侧 13 个独立指标方块，左侧 9 个停靠标签/看板，屏幕中央一个独立的小组件板块（目前是一枚时钟），另有操作面板与按需打开的设置窗口。`WidgetForm` 只做隐藏协调，`CodexRadarForm` 与 `PowerThermalForm` 只做永久 headless 数据所有者；它们不再作为可见窗口。整个项目由 AI 编写与维护——OpenAI Codex 主创，Anthropic Claude（Opus / Fable）参与功能开发、审查与修复。
 
 ## 运行表面与数据所有者
 
@@ -16,6 +16,7 @@ A Windows-on-Arm desktop workspace for AI-assisted development: thirteen right-e
 | 系统日记看板 | 用统一时间轴查看今天、最近 24 小时或最近一周的工作/空闲/睡眠、性能峰值、电量红升青降、功耗、预计充满/耗尽时间与命名热区；顶部摘要卡以放大的标题、主数值和说明字号突出当天概况，完整相关样本按日保存在本机 JSONL |
 | Network 看板 | 接口、DNS、公网连通性、GFW、云服务、PathPing、固定 Ping，以及共享 Clean IP 出口画像；只以 Dock 形态展示 |
 | Operation | 扇形速控盘、常用开关、电池保养、CTF 重启与 SeelenUI 联动 |
+| 中央小组件 | 独立于左右两列的第三种模块，目前只有一枚时钟：主显示器正中显示时:分，下方一条随本分钟进度填充的细线，左下日期与星期、右下秒数；无底板、点击穿透、不进入布局编辑。按系统时间的整秒边界对齐触发，不累积漂移；默认待在桌面层，被应用窗口自然盖住，可在设置里改为置顶。见 [Fable5-CenterWidgets-Architecture.md](Docs/Fable5-CenterWidgets-Architecture.md) |
 | Settings | Win11 风格设置窗口，按需显示；全局布局编辑只编辑上述 13 个方块、9 个 tab 与 Operation，共 23 项 |
 | ERRORS 故障看板 | 本程序状态、程序异常和 Windows 系统事件的缓存快照，支持分区翻页和一键复制全部异常；采集与隐私边界见 [ErrorsBoard-Architecture.md](Docs/ErrorsBoard-Architecture.md) |
 | 日历看板 | 只读日程，时间轴与月历两种视图互切；可选接入 Google / Microsoft 的 ICS 私密订阅链接（在设置中粘贴），并把夜间时段、GUARD 定时与额度重置时刻叠在同一条轴上；链路与隐私边界见 [CalendarBoard-Architecture.md](Docs/CalendarBoard-Architecture.md) |
@@ -54,7 +55,7 @@ DesktopCodexAssistant.exe --stop   # 停止正在运行的实例
 | 帮助 | `help` / `--help` / `-h` / `/?`：显示全局入口；`--guard help` / `--guard --help`：显示 GUARD 命令、退出码与自动化检查要点；均不要求常驻实例运行 |
 | 运行模式 | `--desktop-parent` / `--workerw`（桌面宿主层）、`--night-proof`、`--restart-after-pid <pid>` |
 | 自检 | `--test`、`--test-logger`、`--test-layout`、`--test-settings-bindings`、`--test-display-recovery`、`--test-operation-panel`、`--test-errorsboard-live`（只读本机事件/进程并验证临时元数据）、`--test-codex-task-monitor`、`--test-specboard-manager`、`--test-settings-open-close [--iterations N]`、`--test-radar-display-lifecycle [--iterations N]` |
-| 渲染采样（离屏出 PNG） | `--render-networkmonitor` / `--render-operation` / `--render-tilecolumn` / `--render-resetspeedboard` / `--render-systemdayboard` / `--render-errorsboard` / `--render-calendarboard`，以及带模式参数的 `--render-specboard <sample|current>`、`--render-specboardmanager <sample|current>`、`--render-guard <sample|current>`；均支持 `--out <目录>` |
+| 渲染采样（离屏出 PNG） | `--render-networkmonitor` / `--render-operation` / `--render-tilecolumn` / `--render-resetspeedboard` / `--render-systemdayboard` / `--render-errorsboard` / `--render-calendarboard` / `--render-centerclock`，以及带模式参数的 `--render-specboard <sample|current>`、`--render-specboardmanager <sample|current>`、`--render-guard <sample|current>`；均支持 `--out <目录>` |
 | 数据共享 | `--balances`：从正在运行的正式实例读取 Codex、Claude、DeepSeek 与 Antigravity 当前余额快照，stdout 输出单行 JSON；不刷新数据、不读取凭据 |
 | Antigravity 只读查询 | `--antigravity-quota`：直接读取正在运行的本机 Antigravity；不要求 DCA 驻留。返回两组 `five_hour` / `weekly` 窗口，未知数值为 `null`；成功退出 `0`，不可读取退出 `2`。`--test-antigravity-quota` 为离线自检。 |
 | GUARD 控制 | `--guard status`、`--guard sleep <on\|off>`、`--guard display <start [1..24]\|stop\|hours 1..24>`、`--guard power mode <saver\|balanced\|performance>`、`--guard power saver <on\|off>`、`--guard power schedule <start [1..24]\|stop>`：查询或控制正在运行实例的防睡眠、亮屏计时、小时预设、电源模式快速切换/定时锁定与省电模式强制开关，stdout 输出单行 JSON |
@@ -145,6 +146,7 @@ DesktopCodexAssistant.exe --guard power saver off
 - [功耗温度数据所有者架构](Docs/PowerThermal-Architecture.md)
 - [系统日记看板架构](Docs/SystemDayBoard-Architecture.md)
 - [网络监控停靠架构](Docs/NetworkMonitor-Architecture.md)
+- [中央小组件架构](Docs/Fable5-CenterWidgets-Architecture.md)
 - [Spec Board 架构](Docs/SpecBoard-Architecture.md)
 - [GUARD 看板架构](Docs/GuardBoard-Architecture.md)
 - [接口与可复用资源](Docs/Interface-And-Reuse-Resources.md)

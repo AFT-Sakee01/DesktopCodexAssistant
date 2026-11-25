@@ -507,6 +507,12 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             new string[] { "透明度", "ApplicationTransparencyPercent", "MainWidgetTransparencyOverridePercent" }
         });
 
+        AddPageGrouped("\uE823", "中央小组件", "屏幕中央的小组件板块：独立于左侧停靠列和右侧磁贴列的第三种模块。", new string[][]
+        {
+            new string[] { "时钟", "CenterClockEnabled", "CenterClockShowSeconds", "CenterClockShowDate", "CenterClockScalePercent" },
+            new string[] { "层级", "CenterClockAlwaysOnTop" }
+        });
+
         AddPageGrouped("\uE71E", "Codex Radar", "Codex Radar 数据、额度保护与右侧磁贴内容。", new string[][]
         {
             new string[] { "数据模式", "CodexRadarSoftwareMode", "CodexRadarModelKey", "RadarClockAutoSwitchModelEnabled" },
@@ -3544,6 +3550,11 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             "CalendarBoardAutoHideSeconds",
             "CalendarBoardTransparencyOverridePercent",
             "CalendarBoardScaleOverridePercent",
+            "CenterClockEnabled",
+            "CenterClockShowSeconds",
+            "CenterClockShowDate",
+            "CenterClockAlwaysOnTop",
+            "CenterClockScalePercent",
             "RightTileAutoArrangeEnabled",
             "RightTileButtonOrder",
             "RightTileButtonGapPixels",
@@ -4412,6 +4423,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "NetworkMonitorLeftDockTabCenterY", new NumericRange(WidgetSettings.AutoLeftDockTabCenterY, 1000000) },
         { "GuardBoardLeftDockTabCenterY", new NumericRange(WidgetSettings.AutoLeftDockTabCenterY, 1000000) },
         { "GuardBoardAutoHideSeconds", new NumericRange(WidgetSettings.MinGuardBoardAutoHideSeconds, WidgetSettings.MaxGuardBoardAutoHideSeconds) },
+        { "CenterClockScalePercent", new NumericRange(WidgetSettings.MinCenterClockScalePercent, WidgetSettings.MaxCenterClockScalePercent) },
         { "CaptionOverlayFontSize", new NumericRange(WidgetSettings.MinCaptionOverlayFontSize, WidgetSettings.MaxCaptionOverlayFontSize) },
         { "CaptionOverlayTopPercent", new NumericRange(WidgetSettings.MinCaptionOverlayTopPercent, WidgetSettings.MaxCaptionOverlayTopPercent) },
         { "CaptionOverlaySettledLines", new NumericRange(WidgetSettings.MinCaptionOverlaySettledLines, WidgetSettings.MaxCaptionOverlaySettledLines) },
@@ -4489,6 +4501,11 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "TranslatorKeepAliveEnabled", "独立字幕程序保活" },
         { "TranslatorOverlayAutoOpenEnabled", "自动打开覆盖字幕" },
         { "LiveCaptionsAutoHideEnabled", "自动收起实时辅助字幕窗口" },
+        { "CenterClockEnabled", "显示中央时钟" },
+        { "CenterClockShowSeconds", "显示秒与分钟进度线" },
+        { "CenterClockShowDate", "显示日期与星期" },
+        { "CenterClockAlwaysOnTop", "始终显示在窗口之上" },
+        { "CenterClockScalePercent", "中央时钟大小（%）" },
         { "CaptionOverlayEnabled", "DCA 字幕显示" },
         { "CaptionOverlayShowOriginal", "字幕面板显示原文" },
         { "CaptionOverlayFontSize", "字幕面板译文字号" },
@@ -4670,6 +4687,11 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "TranslatorKeepAliveEnabled", "每 30 秒检查 DCA-Livetranslator 是否可连接，缺失时恢复为待命；开始翻译仍由你主动操作。" },
         { "TranslatorOverlayAutoOpenEnabled", "本程序启动翻译器后，替你按一下它的覆盖字幕按钮，把那扇透明字幕窗开出来。翻译器自己不记这个状态：每次启动都是关着的，保活重启后也一样。只在本程序启动翻译器时触发，你自己关掉的覆盖窗不会被重新打开。" },
         { "LiveCaptionsAutoHideEnabled", "翻译器在运行时，把 Windows 自己那扇实时辅助字幕窗最小化收起，与翻译器启动时的处理完全一致。翻译器只在自己启动时收一次，它中途重启字幕宿主时就不收了，于是那条置顶字幕栏会横在你正在看的画面上。每扇窗口只收一次：你自己还原它之后不会再被收起。" },
+        { "CenterClockEnabled", "在主显示器正中显示一枚时钟。它属于「中央小组件」板块，不占左右两列的位置，也不进入布局编辑器；全程点击穿透，不会挡住桌面图标或窗口的点击。" },
+        { "CenterClockShowSeconds", "打开后每秒更新一次：右下角显示秒数，时间下方的细线随这一分钟的进度从左向右填满。时钟按系统时间的整秒边界对齐触发，不会累积漂移。关掉后每分钟只唤醒一次，是最省电的形态。" },
+        { "CenterClockShowDate", "在时间下方显示「月日 + 星期」。" },
+        { "CenterClockAlwaysOnTop", "默认关闭：时钟待在桌面层，任何应用窗口都会自然盖住它，只有看到桌面时才看得见（按 Win+D 显示桌面时同样可见）。打开后它像右侧磁贴一样置顶，并跟随「窗口行为」里的全屏/遮挡隐藏策略。" },
+        { "CenterClockScalePercent", "范围 50–200。只缩放这枚时钟，不影响左右两列；时钟始终以屏幕中心为锚点缩放。" },
         { "CaptionOverlayEnabled", "启用 DCA 字幕接收与显示。原文抓取和翻译由独立的 DCA-Livetranslator 负责；此处只读取本机字幕快照。" },
         { "CaptionOverlayShowOriginal", "在译文下方以更小字号、更低不透明度显示原文，供漏听某个词时对照。关掉则只留译文。" },
         { "CaptionOverlayFontSize", "译文行的字号（逻辑磅值，范围 12-48）。原文行按固定比例跟随，不单独设置——两个尺寸各自可调最容易调出原文压过译文的组合。" },

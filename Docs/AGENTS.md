@@ -24,6 +24,7 @@
 | `Docs/CalendarBoard-Architecture.md` | 日历看板、ICS 订阅接入、两种视图、内部日程与隐私边界 |
 | `Docs/SystemDayBoard-Architecture.md` | 系统日记、按日历史、峰值/热区数据契约 |
 | `Docs/Captions-Translator-Architecture.md` | 字幕程序与 DCA 的职责、管道、显示及数据边界 |
+| `Docs/Fable5-CenterWidgets-Architecture.md` | 中央小组件板块：时钟的版式、对时调度、层级、显隐与成本边界 |
 | `Docs/Hardware-Support.md` | 硬件支持与设备家族差异 |
 | `Docs/Interface-And-Reuse-Resources.md` | 可复用资源/助手的人读参考，机器登记见接口索引 |
 | `Docs/Guard-CLI.md` | GUARD CLI、退出码、JSON 字段与代理调用契约 |

@@ -128,6 +128,10 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
     private bool translatorKeepAliveRunning;
     private readonly TranslatorCaptionReader captionReader = new TranslatorCaptionReader();
     private CaptionOverlayForm captionOverlay;
+    // Centre widget section (the third module kind, beside the right tiles and the left dock).
+    // Created on first need by ApplyCenterClockPresentation and kept for the session.
+    private CenterClockWidgetForm centerClock;
+    private bool centerClockDisplaySuspended;
     // The caption strip is the one surface whose usefulness is measured in fractions of a second,
     // so it gets the only refresh clock in this host that PerformanceMode does not slow down. It
     // runs only while the translator is actually producing captions; when it is not, the main
@@ -403,6 +407,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         // establish its own HWND safely. Build the canonical tile set only after every data owner
         // and board provider is connected; otherwise a cold start has no later creation path.
         ApplyMetricTilePresentation();
+        ApplyCenterClockPresentation();
         // 入场必须在磁贴与操作面板都已显示之后起步：此时它们已定位、已渲染，
         // 动画只需要改呈现落点与 alpha，不会再触发内容重绘。
         StartStartupIntro();
@@ -619,6 +624,13 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         if (detailedTracking && (batch.FullRefresh || processedCount > 0))
         {
             UpdateVisibilityForMode();
+        }
+
+        if (batch.HasForegroundEvent)
+        {
+            // Before the topmost restack below, so a clock lifted for "show desktop" is already
+            // in the topmost band when this process's topmost windows are re-ordered.
+            NotifyCenterClockForegroundChanged(batch.ForegroundWindowHandle);
         }
 
         if (batch.HasForegroundEvent &&
@@ -1010,6 +1022,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         }
 
         CloseMetricTileWindows();
+        CloseCenterClock();
 
         if (this.notifyIcon != null)
         {
@@ -1301,6 +1314,10 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         }
 
         PresentCaptionSnapshot();
+        // Same trap as the caption strip above: a surface suspended for display sleep stays dark
+        // forever unless this pass clears it. Resuming also re-aims the clock's timer, which has
+        // been pointing at a boundary from before the sleep.
+        SetCenterClockDisplaySuspended(false);
 
         Program.LogInfo(
             "Display recovery pass completed. Reason=" +
@@ -1339,6 +1356,9 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         {
             this.captionOverlay.SetDisplaySuspended(true);
         }
+
+        // Nobody can read a clock on a dark panel: stop its one-second timer for the duration.
+        SetCenterClockDisplaySuspended(true);
 
 
         if (this.operationForm != null && !this.operationForm.IsDisposed)
@@ -1560,6 +1580,9 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
 
         bool seelenSuccess = PulseSeelenDockToFront("Win+D delayed recovery", false, false);
         RestoreApplicationTopMostPriority();
+        // Second chance for the desktop-layer clock: if the foreground event for the raised
+        // desktop was coalesced away, re-evaluate against whatever is foreground now.
+        NotifyCenterClockForegroundChanged(NativeMethods.GetForegroundWindowHandle());
         Program.LogInfo("Win+D recovery pulse completed. SeelenSuccess=" + seelenSuccess.ToString());
     }
 
@@ -2883,6 +2906,8 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
 
         UiHangWatchdog.MarkUiCheckpoint("apply_runtime_settings:metric_tiles");
         ApplyMetricTilePresentation();
+        UiHangWatchdog.MarkUiCheckpoint("apply_runtime_settings:center_clock");
+        ApplyCenterClockPresentation();
         if (this.globalLayoutEditActive)
         {
             // Child ApplyRuntimeSettings calls occur after the first visibility pass and some child
@@ -3299,6 +3324,13 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         }
 
         this.burnInVisualLevel = normalized;
+        if (this.centerClock != null && !this.centerClock.IsDisposed)
+        {
+            // The clock dims with the shared level but redraws on its own schedule, which in
+            // minutes-only mode can be most of a minute away.
+            this.centerClock.NotifyBurnInLevelChanged();
+        }
+
         Program.LogInfo(
             "Burn-in visual level changed. Level=" + normalized.ToString() +
             ", Reason=" + (reason ?? string.Empty));
@@ -3496,6 +3528,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         }
 
         ApplyMetricTilesVisibilityMode();
+        ApplyCenterClockVisibility();
     }
 
     private bool ShouldHideFormForVisibilityMode(Form form)
@@ -3570,6 +3603,107 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         }
 
         ApplyMetricTilesVisibilityMode();
+        ApplyCenterClockVisibility();
+    }
+
+    // ── Centre widget section ────────────────────────────────────────────────────────────
+    // The clock is neither a right tile nor a left dock member: it has no layout-editor slot,
+    // no dock-queue entry and no data owner. The host's whole job is to tell it the settings,
+    // whether it may be on screen, and when the foreground or the display state changes.
+    private void ApplyCenterClockPresentation()
+    {
+        if (!this.childWindowLifecycleStarted || this.formClosing || this.IsDisposed || this.CurrentSettings == null)
+        {
+            return;
+        }
+
+        if (this.centerClock == null || this.centerClock.IsDisposed)
+        {
+            if (!this.CurrentSettings.CenterClockEnabled)
+            {
+                // Never created for a user who has it switched off: no window, no timer.
+                return;
+            }
+
+            this.centerClock = new CenterClockWidgetForm(this.CurrentSettings);
+            this.centerClock.SetDisplaySuspended(this.centerClockDisplaySuspended);
+        }
+
+        // Hidden state first: ApplySettings is what shows the window, and it must not show a
+        // clock the visibility policy is about to take away again.
+        this.centerClock.SetHostHidden(ShouldHideCenterClock());
+        this.centerClock.ApplySettings(this.CurrentSettings);
+    }
+
+    private void ApplyCenterClockVisibility()
+    {
+        if (this.centerClock == null || this.centerClock.IsDisposed || this.CurrentSettings == null)
+        {
+            return;
+        }
+
+        this.centerClock.SetHostHidden(ShouldHideCenterClock());
+    }
+
+    // 原因：桌面层时钟靠 Z 序被应用窗口自然遮住，不需要任何遮挡判定；只有两种宿主级状态必须
+    // 主动隐藏它——全局隐藏热键，以及布局编辑器的遮罩（时钟不参与布局编辑）。
+    // 边界：仅当用户把时钟设为置顶时，才套用右侧磁贴同一套全屏/最大化/遮挡策略；
+    // 「隐藏两侧表面」开关不作用于它，因为它不是侧边表面。
+    // 约束：这里不为时钟单独开启跨进程窗口事件——AlwaysVisible 模式下跟踪器只收前台事件，
+    // 置顶时钟在该模式下同样始终可见，与磁贴一致。
+    private bool ShouldHideCenterClock()
+    {
+        if (this.manualAllWindowsHidden || this.globalLayoutEditActive)
+        {
+            return true;
+        }
+
+        if (!this.CurrentSettings.CenterClockAlwaysOnTop ||
+            this.applicationWindowStateTracker == null ||
+            this.centerClock == null ||
+            this.centerClock.IsDisposed)
+        {
+            return false;
+        }
+
+        Rectangle clockBounds = this.centerClock.Bounds;
+        return this.applicationWindowStateTracker.ShouldHideForVisibilityMode(
+            this.CurrentSettings.VisibilityMode,
+            clockBounds,
+            Screen.FromRectangle(clockBounds).Bounds);
+    }
+
+    private void SetCenterClockDisplaySuspended(bool suspended)
+    {
+        this.centerClockDisplaySuspended = suspended;
+        if (this.centerClock != null && !this.centerClock.IsDisposed)
+        {
+            this.centerClock.SetDisplaySuspended(suspended);
+        }
+    }
+
+    private void NotifyCenterClockForegroundChanged(IntPtr foregroundHandle)
+    {
+        if (this.centerClock != null && !this.centerClock.IsDisposed)
+        {
+            this.centerClock.NotifyForegroundChanged(foregroundHandle);
+        }
+    }
+
+    private void CloseCenterClock()
+    {
+        if (this.centerClock == null)
+        {
+            return;
+        }
+
+        if (!this.centerClock.IsDisposed)
+        {
+            this.centerClock.Close();
+            this.centerClock.Dispose();
+        }
+
+        this.centerClock = null;
     }
 
     private void OpenSettings()

@@ -5188,6 +5188,64 @@ internal static class NativeMethods
             (GetAsyncKeyState(VK_MENU) & unchecked((short)0x8000)) != 0;
     }
 
+    // Desktop-layer widgets (CenterClockWidgetForm) sit at the bottom of the z-order, directly above
+    // the shell's desktop window, so every application window covers them for free.
+    // 原因："显示桌面"（Win+D）并不最小化任何窗口，而是把承载桌面图标的 Progman/WorkerW 抬到所有
+    // 非置顶窗口之上——恰好在用户想看桌面的那一刻把桌面层小组件埋掉。
+    // 边界：仅当前台窗口本身是桌面外壳窗口、且它在 Z 序里位于 widgetHandle 之上时返回 true；
+    // 普通地点一下桌面只会让 Progman 成为前台，它仍在最底层、位于小组件之下，向下遍历永远碰不到小组件。
+    // 约束：只读 Z 序，不改任何窗口；遍历有上限，Z 序在遍历中被改动时最多得到一次误判，
+    // 下一个前台事件会重新判定。
+    public static bool IsRaisedDesktopShellWindowAbove(IntPtr foregroundHandle, IntPtr widgetHandle)
+    {
+        if (foregroundHandle == IntPtr.Zero || widgetHandle == IntPtr.Zero || foregroundHandle == widgetHandle)
+        {
+            return false;
+        }
+
+        string className = GetWindowClassName(foregroundHandle);
+        if (!string.Equals(className, "Progman", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(className, "WorkerW", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        const uint GwHwndNext = 2;
+        IntPtr current = foregroundHandle;
+        for (int i = 0; i < 4096; i++)
+        {
+            current = GetWindow(current, GwHwndNext);
+            if (current == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            if (current == widgetHandle)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool IsDesktopShellWindow(IntPtr handle)
+    {
+        if (handle == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        string className = GetWindowClassName(handle);
+        return string.Equals(className, "Progman", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(className, "WorkerW", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsWindowTopMost(IntPtr handle)
+    {
+        return IsTopMostWindow(handle);
+    }
+
     public static bool IsForegroundDesktopOrShell(IntPtr ownHandle)
     {
         IntPtr foreground = GetForegroundWindow();

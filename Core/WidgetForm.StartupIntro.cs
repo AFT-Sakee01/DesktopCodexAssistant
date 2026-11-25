@@ -122,6 +122,15 @@ internal sealed partial class WidgetForm
             int offsetY = (int)Math.Round(IntroOperationTravelPixels * (1.0f - progress) * travelScale);
             this.operationForm.ApplyIntroFrame(new Point(0, offsetY), progress);
         }
+
+        if (this.centerClock != null && !this.centerClock.IsDisposed && this.centerClock.Visible)
+        {
+            // The centre clock has no edge to slide in from: it fades up in place, on the
+            // operation panel's beat so the three module kinds arrive as one gesture.
+            this.centerClock.ApplyIntroFrame(
+                Point.Empty,
+                ResolveIntroProgress(elapsedMs, IntroOperationDelayMs, IntroSurfaceDurationMs));
+        }
     }
 
     // 位移量按当前缩放走，否则高 DPI 下这段位移会显得过短。
@@ -145,6 +154,11 @@ internal sealed partial class WidgetForm
         if (this.operationForm != null && !this.operationForm.IsDisposed)
         {
             this.operationForm.ClearIntroFrame();
+        }
+
+        if (this.centerClock != null && !this.centerClock.IsDisposed)
+        {
+            this.centerClock.ClearIntroFrame();
         }
 
         CompleteStartupAfterIntro();

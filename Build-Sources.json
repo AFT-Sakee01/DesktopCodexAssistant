@@ -63,6 +63,8 @@
     "Core/GuardRuntime.cs",
     "Core/IdleCpuDiagnostics.cs",
     "Core/CaptionTranscript.cs",
+    "Core/CenterClockWidgetForm.Layout.cs",
+    "Core/CenterClockWidgetForm.cs",
     "Core/CaptionOverlayForm.Layout.cs",
     "Core/CaptionOverlayForm.cs",
     "Core/TranslatorCaptionReader.cs",

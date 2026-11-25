@@ -13,6 +13,7 @@
 | 右侧方块列 | 13 | CPU、MEM、DISK、NET、GPU、NPU、PWR、GUARD、Codex 额度、Claude 额度、DeepSeek 余额、Antigravity Gemini 额度、Antigravity GPT/CLD 额度；每项是独立 `MetricTileForm` |
 | 左侧停靠列 | 8 | Network、Workbench、GUARD、Codex IQ、重置与速蹬、系统日记、字幕、ERRORS 的 tab；每个 tab 控制对应 board |
 | 操作 | 1 | `OperationForm` |
+| 中央小组件 | 1 | `CenterClockWidgetForm`：主显示器正中的时钟，点击穿透，不参与边缘排列与布局编辑；版式、对时与层级见 `Fable5-CenterWidgets-Architecture.md` |
 | 设置 | 按需 | `Win11SettingsForm`，是任务栏和 Alt+Tab 中的普通设置窗口 |
 
 隐藏运行时对象不属于可见拓扑：
@@ -195,6 +196,7 @@ RadialDial 核心圆圈和经典 Start 按钮的双击统一进入 `WidgetForm.T
 | 右侧 tile / expand | 隐藏可见表面；feed owner 可继续维护必要缓存 |
 | 左侧 tab / board | 隐藏或收起可见表面；board 自身按模块规则停止不必要绘制 |
 | Operation | 停止动画/FPS 等展示工作并隐藏 |
+| 中央小组件 | 默认桌面层：不置顶、位于 Z 序最底部，由应用窗口自然遮住，不做遮挡判定；只在全局隐藏和布局编辑时主动隐藏。设为置顶后套用 tile 的全屏/最大化/遮挡策略。「隐藏两侧表面」不作用于它 |
 | Settings | 用户任务窗口，不被 edge-widget 物理可见性规则当作布局表面 |
 | headless Radar/Power owners | 不因全屏标志停止 backend；仍服从显示关闭、会话锁定和系统挂起 |
 | hidden Widget host | 始终保持消息循环与协调职责 |

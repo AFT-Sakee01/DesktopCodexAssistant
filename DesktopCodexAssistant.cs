@@ -224,6 +224,11 @@ internal static class Program
             return RunCaptionOverlayRenderCommand(args);
         }
 
+        if (HasArg(args, "--render-centerclock"))
+        {
+            return RunCenterClockRenderCommand(args);
+        }
+
         if (HasArg(args, "--render-captionsboard"))
         {
             return RenderCaptionsBoardSample(args);
@@ -953,6 +958,7 @@ internal static class Program
             RunNamedSelfTest("CaptionsBoardForm", CaptionsBoardForm.RunSelfTest);
             RunNamedSelfTest("CaptionOverlayForm", CaptionOverlayForm.RunSelfTest);
             RunNamedSelfTest("CaptionTranscript", CaptionTranscript.RunSelfTest);
+            RunNamedSelfTest("CenterClockWidgetForm", CenterClockWidgetForm.RunSelfTest);
             RunNamedSelfTest("OperationForm.LeftDockMutualExclusion", OperationForm.RunLeftDockMutualExclusionSelfTest);
             RunNamedSelfTest("BurnInProtection", BurnInProtection.RunSelfTest);
             RunNamedSelfTest("MemoryPressureTracker", MemoryPressureTracker.RunSelfTest);
@@ -1624,6 +1630,29 @@ internal static class Program
         NativeMethods.AttachToParentConsole();
         Console.WriteLine("Capture now belongs to DCA-Livetranslator. Run its --verify-live --seconds 120 diagnostic.");
         return 0;
+    }
+
+    private static int RunCenterClockRenderCommand(string[] args)
+    {
+        NativeMethods.AttachToParentConsole();
+        try
+        {
+            string outputDir = GetStringArg(args, "--out");
+            if (string.IsNullOrWhiteSpace(outputDir))
+            {
+                outputDir = Path.Combine(Environment.CurrentDirectory, "_render-centerclock");
+            }
+
+            CenterClockWidgetForm.RenderSamples(outputDir);
+            Console.WriteLine("Rendered center clock to " + Path.GetFullPath(outputDir));
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.ToString());
+            LogException(ex);
+            return 1;
+        }
     }
 
     private static int RunCaptionOverlayRenderCommand(string[] args)

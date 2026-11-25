@@ -62,9 +62,10 @@ DNS 检测：
 | 设置额度提示 | 设置窗口可见时，`WidgetForm.PushMetricTileFeed` 用既有主 tick 的缓存 feed 调用 `Win11SettingsForm.UpdateQuotaReadings`；右侧全部隐藏时仍读取一次缓存供恢复提示。只在“有/无读数”状态变化时更新控件，不新建 timer、不触发查询、不持久化提示。关闭设置窗口后不分发。 |
 | 右侧 tiles | 13 个 `MetricTileForm` 只消费同一次 feed；方块和 hover expand 不自行采样。 |
 | 左侧 docks | 8 个 `EdgeDockTabForm` 复用各自既有 hover tick；展开 board 的业务刷新由 owner 管理。 |
+| 中央时钟 | `CenterClockWidgetForm.clockTimer` 是它唯一的 timer，不受 `PerformanceMode` 影响，也不挂在主控制 tick 上。不是固定间隔：每次 tick 后按 `ComputeDelayToNextBoundaryMs` 重新瞄准系统时间的下一个整秒（`CenterClockShowSeconds = false` 时为下一个整分钟）边界，另加 `TimerGuardMs = 2`；`EarlyFireToleranceMs = 20` 内的早到 tick 直接显示即将到来的值；最小间隔 `MinimumTimerIntervalMs = 15`。只在时钟可见时运行：关闭、全局隐藏、布局编辑和显示挂起都会停表。`SystemEvents.TimeChanged`、显示恢复和防烧屏级别变化各触发一次立即重算，不另建 timer。 |
 | 全屏 | 隐藏 visible tiles/tabs/boards/Operation；不停止 Radar/Power headless backend。 |
 | 显示恢复 | 首轮延迟 350 ms，最多 3 轮；后续重试 1500 ms。重枚举 work-area、重建 visible layered resources、重定位并强制刷新。 |
-| Win+D | 全局 Win+D 后延迟 2000 ms 执行本程序和 SeelenUI 拉前；不拦截系统显示桌面。 |
+| Win+D | 全局 Win+D 后延迟 2000 ms 执行本程序和 SeelenUI 拉前；不拦截系统显示桌面。同一拍用当前前台窗口重判一次桌面层中央时钟的层级。 |
 | 休眠唤醒 | `PBT_APMRESUME*` 后完成显示恢复，再按设置重启 SeelenUI/本程序；30 s 内重复恢复事件只处理一次。 |
 | 强制刷新 | `ForceRefreshAllModules()` 使 PDH、磁盘用量、Radar、Power/Thermal 与 Network 到期；Network 同时请求共享 Clean IP reader。 |
 | 诊断 | 主采样与 12 h timing 摘要最多每 15 min 记录一次；UI watchdog 后台每 2 s 检查心跳，超过 10 s 记录，持续卡住每 30 s 重复，恢复后补一条 responsive 记录。快照包含 UI managed thread ID、窗口事件接收/合并/丢弃/溢出/处理/批次/完整刷新计数和当前待处理量。 |
