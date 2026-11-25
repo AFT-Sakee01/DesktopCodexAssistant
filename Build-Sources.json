@@ -64,6 +64,7 @@
     "Core/IdleCpuDiagnostics.cs",
     "Core/CaptionTranscript.cs",
     "Core/CenterClockWidgetForm.Layout.cs",
+    "Core/CenterClockWidgetForm.Styles.cs",
     "Core/CenterClockWidgetForm.cs",
     "Core/CaptionOverlayForm.Layout.cs",
     "Core/CaptionOverlayForm.cs",

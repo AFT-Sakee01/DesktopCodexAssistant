@@ -113,7 +113,8 @@ internal sealed partial class CenterClockWidgetForm
         bool date = this.CurrentSettings == null || this.CurrentSettings.CenterClockShowDate;
         return this.LayerScale.ToString("0.###", CultureInfo.InvariantCulture) +
             (seconds ? "|s" : "|-") +
-            (date ? "|d" : "|-");
+            (date ? "|d" : "|-") +
+            "|" + ((int)Style).ToString(CultureInfo.InvariantCulture);
     }
 
     private bool ShowSeconds
@@ -143,7 +144,7 @@ internal sealed partial class CenterClockWidgetForm
 
     private Size MeasureWindowSize()
     {
-        return EnsureLayout().WindowSize;
+        return Style == CenterClockStyle.Classic ? EnsureLayout().WindowSize : EnsureRenderer().WindowSize;
     }
 
     private ClockLayout EnsureLayout()
@@ -350,12 +351,23 @@ internal sealed partial class CenterClockWidgetForm
 
     protected override void DrawWindowContent(Graphics g)
     {
-        ClockLayout current = EnsureLayout();
         DateTime shown = this.shownTime == DateTime.MinValue
             ? ResolveDisplayedTime(Now(), ShowSeconds)
             : this.shownTime;
         int dim = ResolveDimPercent();
-        EnsureMinuteLayer(current, shown, dim);
+        bool classic = Style == CenterClockStyle.Classic;
+        ClockLayout current = classic ? EnsureLayout() : null;
+        StyleRenderer styled = classic ? null : EnsureRenderer();
+        // Same cache for every style: whatever a style declares as per-minute content is drawn
+        // once into this layer and copied on each tick.
+        if (classic)
+        {
+            EnsureMinuteLayer(this.layoutKey, current.WindowSize, shown, dim, delegate(Graphics layer) { DrawMinuteLayer(layer, current, shown, dim); });
+        }
+        else
+        {
+            EnsureMinuteLayer(this.rendererKey, styled.WindowSize, shown, dim, delegate(Graphics layer) { styled.DrawMinute(layer, shown, dim); });
+        }
 
         // A straight copy of the cached layer: same pixel format, same size, no blending and no
         // resampling. The base class has already cleared the target to transparent.
@@ -375,24 +387,31 @@ internal sealed partial class CenterClockWidgetForm
 
         if (ShowSeconds)
         {
-            DrawSecondsLayer(g, current, shown.Second, dim);
+            if (classic)
+            {
+                DrawSecondsLayer(g, current, shown.Second, dim);
+            }
+            else
+            {
+                styled.DrawSeconds(g, shown, dim);
+            }
         }
     }
 
-    private void EnsureMinuteLayer(ClockLayout current, DateTime shown, int dim)
+    private void EnsureMinuteLayer(string baseKey, Size size, DateTime shown, int dim, Action<Graphics> draw)
     {
         long minuteTicks = shown.Ticks - (shown.Ticks % TimeSpan.TicksPerMinute);
-        string key = this.layoutKey + "|" +
+        string key = baseKey + "|" +
             minuteTicks.ToString(CultureInfo.InvariantCulture) + "|" +
             dim.ToString(CultureInfo.InvariantCulture);
         if (this.minuteLayer != null &&
             string.Equals(key, this.minuteLayerKey, StringComparison.Ordinal) &&
-            this.minuteLayer.Size == current.WindowSize)
+            this.minuteLayer.Size == size)
         {
             return;
         }
 
-        if (this.minuteLayer != null && this.minuteLayer.Size != current.WindowSize)
+        if (this.minuteLayer != null && this.minuteLayer.Size != size)
         {
             this.minuteLayer.Dispose();
             this.minuteLayer = null;
@@ -400,13 +419,13 @@ internal sealed partial class CenterClockWidgetForm
 
         if (this.minuteLayer == null)
         {
-            this.minuteLayer = new Bitmap(current.WindowSize.Width, current.WindowSize.Height, PixelFormat.Format32bppPArgb);
+            this.minuteLayer = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
         }
 
         using (Graphics layerGraphics = Graphics.FromImage(this.minuteLayer))
         {
             layerGraphics.Clear(Color.Transparent);
-            DrawMinuteLayer(layerGraphics, current, shown, dim);
+            draw(layerGraphics);
         }
 
         this.minuteLayerKey = key;
@@ -657,6 +676,13 @@ internal sealed partial class CenterClockWidgetForm
     private void DisposeLayoutResources()
     {
         DisposeMinuteLayer();
+        if (this.renderer != null)
+        {
+            this.renderer.Dispose();
+            this.renderer = null;
+            this.rendererKey = string.Empty;
+        }
+
         if (this.dateFont != null)
         {
             this.dateFont.Dispose();
@@ -692,10 +718,12 @@ internal sealed partial class CenterClockWidgetForm
         VerifyBoundaryAlignment();
         VerifyLayoutStability();
         VerifyMinuteLayerCache();
+        VerifyEveryStyle();
         VerifyPresenceAndLayer();
         Console.WriteLine(
             "Center clock: PASS boundary-aligned schedule (second/minute, early-fire tolerance), fixed-cell layout, " +
-            "per-minute layer cache, presence gates, desktop/topmost layer, centred geometry");
+            "per-minute layer cache, seven styles (time-independent size, one layer build per minute, burn-in dimming, " +
+            "switch combinations, scale, screen fit), presence gates, desktop/topmost layer, centred geometry");
     }
 
     private static void VerifyBoundaryAlignment()
@@ -758,6 +786,8 @@ internal sealed partial class CenterClockWidgetForm
     private static void VerifyLayoutStability()
     {
         WidgetSettings settings = WidgetSettings.CreateDefaults();
+        // This check reads the compact layout's own measurements.
+        settings.CenterClockStyle = CenterClockStyle.Classic;
         settings.Normalize();
         using (CenterClockWidgetForm form = new CenterClockWidgetForm(settings))
         {
@@ -830,9 +860,98 @@ internal sealed partial class CenterClockWidgetForm
         SetLayerScale(layerScale);
     }
 
+    // The guarantees every style has to keep, checked for each one rather than trusted: the window
+    // does not change size with the time, a minute costs one static-layer build however many
+    // seconds are drawn, burn-in dimming really darkens what is drawn, every switch combination
+    // renders, the size follows the scale, and no setting can push the window off the screen.
+    private static void VerifyEveryStyle()
+    {
+        Array styles = Enum.GetValues(typeof(CenterClockStyle));
+        for (int index = 0; index < styles.Length; index++)
+        {
+            CenterClockStyle style = (CenterClockStyle)styles.GetValue(index);
+            WidgetSettings settings = WidgetSettings.CreateDefaults();
+            settings.CenterClockStyle = style;
+            settings.Normalize();
+            using (CenterClockWidgetForm form = new CenterClockWidgetForm(settings))
+            {
+                form.SetLayerScale(2.0f);
+                form.dimPercentOverride = 100;
+                Size size = form.MeasureWindowSize();
+                AssertSelfTest(size.Width > 32 && size.Height > 32, style + ": implausible window size " + size);
+                using (Bitmap bitmap = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb))
+                using (Graphics g = Graphics.FromImage(bitmap))
+                {
+                    DateTime start = new DateTime(2026, 1, 1, 11, 11, 0);
+                    int builds = form.minuteLayerBuildCount;
+                    for (int second = 0; second < 60; second++)
+                    {
+                        form.shownTime = start.AddSeconds(second);
+                        g.Clear(Color.Transparent);
+                        form.DrawWindowContent(g);
+                    }
+
+                    AssertSelfTest(
+                        form.minuteLayerBuildCount == builds + 1,
+                        style + ": sixty ticks in one minute must build the static layer once, built " + (form.minuteLayerBuildCount - builds));
+                    int normalPeak = PeakChannel(bitmap);
+
+                    // The widest digits, a late date and the last second of the minute.
+                    form.shownTime = new DateTime(2026, 12, 28, 20, 48, 59);
+                    g.Clear(Color.Transparent);
+                    form.DrawWindowContent(g);
+                    AssertSelfTest(form.MeasureWindowSize() == size, style + ": the window size must not depend on the time shown");
+
+                    form.dimPercentOverride = BurnInProtection.LevelOneLuminancePercent;
+                    g.Clear(Color.Transparent);
+                    form.DrawWindowContent(g);
+                    int dimmedPeak = PeakChannel(bitmap);
+                    AssertSelfTest(
+                        normalPeak > 200 && dimmedPeak < normalPeak * 60 / 100,
+                        style + ": burn-in dimming must lower the drawn luminance: " + dimmedPeak + " vs " + normalPeak);
+                    form.dimPercentOverride = 100;
+                }
+
+                for (int combination = 0; combination < 3; combination++)
+                {
+                    WidgetSettings variant = settings.Clone();
+                    variant.CenterClockShowSeconds = combination == 1;
+                    variant.CenterClockShowDate = combination == 0;
+                    form.ApplySettingsForLayoutTest(variant, 2.0f);
+                    Size variantSize = form.MeasureWindowSize();
+                    using (Bitmap bitmap = new Bitmap(variantSize.Width, variantSize.Height, PixelFormat.Format32bppPArgb))
+                    using (Graphics g = Graphics.FromImage(bitmap))
+                    {
+                        form.shownTime = new DateTime(2026, 11, 26, 14, 27, 38);
+                        form.DrawWindowContent(g);
+                        AssertSelfTest(PeakChannel(bitmap, 150) > 180, style + ": switch combination " + combination + " drew nothing");
+                    }
+                }
+
+                form.ApplySettingsForLayoutTest(settings, 4.0f);
+                Size doubled = form.MeasureWindowSize();
+                AssertSelfTest(
+                    Math.Abs(doubled.Width - size.Width * 2) <= 8 && Math.Abs(doubled.Height - size.Height * 2) <= 8,
+                    style + ": doubling the scale must double the window: " + doubled + " vs " + size);
+
+                // 200% of a style laid out for most of the screen's width cannot fit; the form has
+                // to shrink it rather than hang off both edges.
+                WidgetSettings huge = settings.Clone();
+                huge.CenterClockScalePercent = WidgetSettings.MaxCenterClockScalePercent;
+                form.ApplySettings(huge);
+                Rectangle screen = form.ResolveScreenBounds();
+                AssertSelfTest(
+                    form.Width <= screen.Width && form.Height <= screen.Height,
+                    style + ": the window must fit the screen at the largest scale: " + form.Size + " on " + screen.Size);
+                form.SetHostHidden(true);
+            }
+        }
+    }
+
     private static void VerifyMinuteLayerCache()
     {
         WidgetSettings settings = WidgetSettings.CreateDefaults();
+        settings.CenterClockStyle = CenterClockStyle.Classic;
         settings.Normalize();
         using (CenterClockWidgetForm form = new CenterClockWidgetForm(settings))
         {
@@ -880,6 +999,13 @@ internal sealed partial class CenterClockWidgetForm
 
     private static int PeakChannel(Bitmap bitmap)
     {
+        return PeakChannel(bitmap, 250);
+    }
+
+    // `minimumAlpha` 250 looks only at fully opaque ink (the large digits); a lower value also
+    // counts the deliberately translucent parts, such as the hollow style's outline.
+    private static int PeakChannel(Bitmap bitmap, int minimumAlpha)
+    {
         int peak = 0;
         // A sparse grid is enough: the digits are tens of pixels thick at this scale.
         for (int y = 0; y < bitmap.Height; y += 3)
@@ -887,7 +1013,7 @@ internal sealed partial class CenterClockWidgetForm
             for (int x = 0; x < bitmap.Width; x += 3)
             {
                 Color pixel = bitmap.GetPixel(x, y);
-                if (pixel.A < 250)
+                if (pixel.A < minimumAlpha)
                 {
                     continue;
                 }
@@ -994,7 +1120,36 @@ internal sealed partial class CenterClockWidgetForm
         Color mid = Color.FromArgb(255, 96, 104, 112);
         Color bright = Color.FromArgb(255, 214, 222, 232);
 
+        // One set per style: on a dark, a mid and a bright backdrop, dimmed by burn-in protection,
+        // and at true size on a 2880x1800 desktop.
+        Array styles = Enum.GetValues(typeof(CenterClockStyle));
+        for (int index = 0; index < styles.Length; index++)
+        {
+            CenterClockStyle style = (CenterClockStyle)styles.GetValue(index);
+            if (style == CenterClockStyle.Classic)
+            {
+                continue;
+            }
+
+            WidgetSettings styled = WidgetSettings.CreateDefaults();
+            styled.CenterClockStyle = style;
+            styled.Normalize();
+            string name = "center-clock-" + style.ToString().ToLowerInvariant();
+            RenderClock(outputDir, name + "-dark.png", styled, sample, 100, dark);
+            RenderClock(outputDir, name + "-mid.png", styled, sample, 100, mid);
+            RenderClock(outputDir, name + "-bright.png", styled, sample, 100, bright);
+            RenderClock(outputDir, name + "-dimmed.png", styled, sample, BurnInProtection.LevelOneLuminancePercent, dark);
+            RenderDesktopPreview(outputDir, name + "-desktop-dark.png", styled, sample, false);
+            RenderDesktopPreview(outputDir, name + "-desktop-bright.png", styled, sample, true);
+            WidgetSettings bare = styled.Clone();
+            bare.CenterClockShowSeconds = false;
+            bare.CenterClockShowDate = false;
+            RenderClock(outputDir, name + "-time-only.png", bare, sample, 100, dark);
+            MeasureRenderCost(styled);
+        }
+
         WidgetSettings defaults = WidgetSettings.CreateDefaults();
+        defaults.CenterClockStyle = CenterClockStyle.Classic;
         defaults.Normalize();
         RenderClock(outputDir, "center-clock-default-dark.png", defaults, sample, 100, dark);
         RenderClock(outputDir, "center-clock-default-mid.png", defaults, sample, 100, mid);
@@ -1019,7 +1174,9 @@ internal sealed partial class CenterClockWidgetForm
         RenderDesktopPreview(outputDir, "center-clock-desktop-dark.png", defaults, sample, false);
         RenderDesktopPreview(outputDir, "center-clock-desktop-bright.png", defaults, sample, true);
         MeasureRenderCost(defaults);
-        MeasureLiveTickAlignment(defaults);
+        WidgetSettings shipped = WidgetSettings.CreateDefaults();
+        shipped.Normalize();
+        MeasureLiveTickAlignment(shipped);
     }
 
     // The real thing, not a model of it: a shown window, the real WinForms timer and the real
@@ -1225,7 +1382,7 @@ internal sealed partial class CenterClockWidgetForm
                 watch.Stop();
                 double minuteMs = watch.Elapsed.TotalMilliseconds / MinuteTicks;
                 Console.WriteLine(
-                    "draw cost at " + size.Width + "x" + size.Height +
+                    settings.CenterClockStyle + " draw cost at " + size.Width + "x" + size.Height +
                     ": second tick " + secondMs.ToString("0.000", CultureInfo.InvariantCulture) + " ms" +
                     ", minute tick " + minuteMs.ToString("0.000", CultureInfo.InvariantCulture) + " ms");
             }

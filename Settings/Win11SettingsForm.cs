@@ -509,7 +509,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
 
         AddPageGrouped("\uE823", "中央小组件", "屏幕中央的小组件板块：独立于左侧停靠列和右侧磁贴列的第三种模块。", new string[][]
         {
-            new string[] { "时钟", "CenterClockEnabled", "CenterClockShowSeconds", "CenterClockShowDate", "CenterClockScalePercent" },
+            new string[] { "时钟", "CenterClockEnabled", "CenterClockStyle", "CenterClockShowSeconds", "CenterClockShowDate", "CenterClockScalePercent" },
             new string[] { "层级", "CenterClockAlwaysOnTop" }
         });
 
@@ -3551,6 +3551,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             "CalendarBoardTransparencyOverridePercent",
             "CalendarBoardScaleOverridePercent",
             "CenterClockEnabled",
+            "CenterClockStyle",
             "CenterClockShowSeconds",
             "CenterClockShowDate",
             "CenterClockAlwaysOnTop",
@@ -4502,7 +4503,8 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "TranslatorOverlayAutoOpenEnabled", "自动打开覆盖字幕" },
         { "LiveCaptionsAutoHideEnabled", "自动收起实时辅助字幕窗口" },
         { "CenterClockEnabled", "显示中央时钟" },
-        { "CenterClockShowSeconds", "显示秒与分钟进度线" },
+        { "CenterClockStyle", "时钟样式" },
+        { "CenterClockShowSeconds", "显示秒与分钟进度" },
         { "CenterClockShowDate", "显示日期与星期" },
         { "CenterClockAlwaysOnTop", "始终显示在窗口之上" },
         { "CenterClockScalePercent", "中央时钟大小（%）" },
@@ -4688,10 +4690,11 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "TranslatorOverlayAutoOpenEnabled", "本程序启动翻译器后，替你按一下它的覆盖字幕按钮，把那扇透明字幕窗开出来。翻译器自己不记这个状态：每次启动都是关着的，保活重启后也一样。只在本程序启动翻译器时触发，你自己关掉的覆盖窗不会被重新打开。" },
         { "LiveCaptionsAutoHideEnabled", "翻译器在运行时，把 Windows 自己那扇实时辅助字幕窗最小化收起，与翻译器启动时的处理完全一致。翻译器只在自己启动时收一次，它中途重启字幕宿主时就不收了，于是那条置顶字幕栏会横在你正在看的画面上。每扇窗口只收一次：你自己还原它之后不会再被收起。" },
         { "CenterClockEnabled", "在主显示器正中显示一枚时钟。它属于「中央小组件」板块，不占左右两列的位置，也不进入布局编辑器；全程点击穿透，不会挡住桌面图标或窗口的点击。" },
-        { "CenterClockShowSeconds", "打开后每秒更新一次：右下角显示秒数，时间下方的细线随这一分钟的进度从左向右填满。时钟按系统时间的整秒边界对齐触发，不会累积漂移。关掉后每分钟只唤醒一次，是最省电的形态。" },
+        { "CenterClockStyle", "刻度带：时间下方一条从右向左流过的分钟刻度尺，指针固定在正中。地平线：一条占屏宽三分之二的细线托起时间。轻重：小时最重、分钟最细，不用冒号。天文环：六十格刻度环，秒是沿环行走的光点，外圈是今天已过去的比例。东方：时分上下叠放，日期竖排，秒在朱红印章里。镂空：巨大的空心描边数字，水位随这一分钟上涨。经典：最初的紧凑版式。所有样式都参与防烧屏：空闲时整体变暗，并随其他表面一起做缓慢的像素位移。" },
+        { "CenterClockShowSeconds", "打开后每秒更新一次：显示秒数，并驱动当前样式里随这一分钟推进的部分（进度线、刻度带、光点或水位）。时钟按系统时间的整秒边界对齐触发，不会累积漂移。关掉后每分钟只唤醒一次，是最省电的形态。" },
         { "CenterClockShowDate", "在时间下方显示「月日 + 星期」。" },
         { "CenterClockAlwaysOnTop", "默认关闭：时钟待在桌面层，任何应用窗口都会自然盖住它，只有看到桌面时才看得见（按 Win+D 显示桌面时同样可见）。打开后它像右侧磁贴一样置顶，并跟随「窗口行为」里的全屏/遮挡隐藏策略。" },
-        { "CenterClockScalePercent", "范围 50–200。只缩放这枚时钟，不影响左右两列；时钟始终以屏幕中心为锚点缩放。" },
+        { "CenterClockScalePercent", "范围 50–200。只缩放这枚时钟，不影响左右两列；时钟始终以屏幕中心为锚点缩放。较宽的样式放大后若超出屏幕，会自动缩到屏幕的 94% 以内。" },
         { "CaptionOverlayEnabled", "启用 DCA 字幕接收与显示。原文抓取和翻译由独立的 DCA-Livetranslator 负责；此处只读取本机字幕快照。" },
         { "CaptionOverlayShowOriginal", "在译文下方以更小字号、更低不透明度显示原文，供漏听某个词时对照。关掉则只留译文。" },
         { "CaptionOverlayFontSize", "译文行的字号（逻辑磅值，范围 12-48）。原文行按固定比例跟随，不单独设置——两个尺寸各自可调最容易调出原文压过译文的组合。" },
@@ -6612,6 +6615,20 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
                 if (mode == CodexRadarSoftwareMode.Claude)
                 {
                     return "固定 CLAUDE";
+                }
+            }
+
+            if (this.Value is CenterClockStyle)
+            {
+                switch ((CenterClockStyle)this.Value)
+                {
+                    case CenterClockStyle.Tape: return "刻度带";
+                    case CenterClockStyle.Horizon: return "地平线";
+                    case CenterClockStyle.Duo: return "轻重";
+                    case CenterClockStyle.Orbit: return "天文环";
+                    case CenterClockStyle.Oriental: return "东方";
+                    case CenterClockStyle.Hollow: return "镂空";
+                    default: return "经典";
                 }
             }
 

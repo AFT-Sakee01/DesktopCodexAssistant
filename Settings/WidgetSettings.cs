@@ -314,7 +314,7 @@ internal sealed class WidgetSettings
     public const int DefaultNightDimLuminancePercent = 60;
     public const int MinWindowScaleOverridePercent = -1;
     public const int MaxWindowScaleOverridePercent = 200;
-    private const int CurrentSettingsVersion = 113;
+    private const int CurrentSettingsVersion = 114;
     internal const int MinCaptionOverlayFontSize = 12;
     internal const int MaxCaptionOverlayFontSize = 48;
     internal const int DefaultCaptionOverlayFontSize = 22;
@@ -622,6 +622,8 @@ internal sealed class WidgetSettings
     // On: it joins the topmost stack like the tiles and follows the shared visibility policy.
     public bool CenterClockAlwaysOnTop { get; set; }
     public int CenterClockScalePercent { get; set; }
+    // Which of the centre clock's layouts is drawn (Core/CenterClockWidgetForm.Styles.cs).
+    public CenterClockStyle CenterClockStyle { get; set; }
     public bool ClaudeAppKeepAliveEnabled { get; set; }
     // Guard state. GuardSleepEnabled and the two deadline ticks are live runtime state rather than
     // preferences: they are persisted so a restart during a long unattended run does not silently
@@ -1148,6 +1150,7 @@ internal sealed class WidgetSettings
         this.CenterClockShowDate = defaults.CenterClockShowDate;
         this.CenterClockAlwaysOnTop = defaults.CenterClockAlwaysOnTop;
         this.CenterClockScalePercent = defaults.CenterClockScalePercent;
+        this.CenterClockStyle = defaults.CenterClockStyle;
         this.GuardSleepEnabled = defaults.GuardSleepEnabled;
         this.GuardSleepSinceUtcTicks = defaults.GuardSleepSinceUtcTicks;
         this.GuardDisplayMinutes = defaults.GuardDisplayMinutes;
@@ -1416,6 +1419,7 @@ internal sealed class WidgetSettings
         settings.CenterClockShowDate = true;
         settings.CenterClockAlwaysOnTop = false;
         settings.CenterClockScalePercent = DefaultCenterClockScalePercent;
+        settings.CenterClockStyle = CenterClockStyle.Tape;
         settings.GuardSleepEnabled = false;
         settings.GuardSleepSinceUtcTicks = 0L;
         settings.GuardDisplayMinutes = DefaultGuardDisplayMinutes;
@@ -1686,6 +1690,7 @@ internal sealed class WidgetSettings
         settings.CenterClockShowDate = true;
         settings.CenterClockAlwaysOnTop = false;
         settings.CenterClockScalePercent = DefaultCenterClockScalePercent;
+        settings.CenterClockStyle = CenterClockStyle.Tape;
         settings.GuardSleepEnabled = false;
         settings.GuardSleepSinceUtcTicks = 0L;
         settings.GuardDisplayMinutes = DefaultGuardDisplayMinutes;
@@ -1954,6 +1959,7 @@ internal sealed class WidgetSettings
             CenterClockShowDate = this.CenterClockShowDate,
             CenterClockAlwaysOnTop = this.CenterClockAlwaysOnTop,
             CenterClockScalePercent = this.CenterClockScalePercent,
+            CenterClockStyle = this.CenterClockStyle,
             GuardSleepEnabled = this.GuardSleepEnabled,
             GuardSleepSinceUtcTicks = this.GuardSleepSinceUtcTicks,
             GuardDisplayMinutes = this.GuardDisplayMinutes,
@@ -2094,6 +2100,11 @@ internal sealed class WidgetSettings
     public void Normalize()
     {
         this.CenterClockScalePercent = Clamp(this.CenterClockScalePercent, MinCenterClockScalePercent, MaxCenterClockScalePercent);
+        if (!Enum.IsDefined(typeof(CenterClockStyle), this.CenterClockStyle))
+        {
+            this.CenterClockStyle = CenterClockStyle.Tape;
+        }
+
         this.CaptionOverlayFontSize = Clamp(this.CaptionOverlayFontSize, MinCaptionOverlayFontSize, MaxCaptionOverlayFontSize);
         this.CaptionOverlayTopPercent = Clamp(this.CaptionOverlayTopPercent, MinCaptionOverlayTopPercent, MaxCaptionOverlayTopPercent);
         this.CaptionOverlaySettledLines = Clamp(this.CaptionOverlaySettledLines, MinCaptionOverlaySettledLines, MaxCaptionOverlaySettledLines);
@@ -3118,6 +3129,16 @@ internal sealed class WidgetSettings
             settings.CenterClockShowDate = true;
             settings.CenterClockAlwaysOnTop = false;
             settings.CenterClockScalePercent = DefaultCenterClockScalePercent;
+        settings.CenterClockStyle = CenterClockStyle.Tape;
+            saveAfterMigration = true;
+        }
+
+        if (sourceFileExists && settingsVersion < 114)
+        {
+            // Version 114 adds the centre clock's style. An install coming from 113 was showing
+            // the original compact layout; it moves to the tape, the style the user chose as the
+            // default, and the compact layout stays available as Classic.
+            settings.CenterClockStyle = CenterClockStyle.Tape;
             saveAfterMigration = true;
         }
 
@@ -3389,6 +3410,7 @@ internal sealed class WidgetSettings
             "CenterClockShowDate=" + this.CenterClockShowDate,
             "CenterClockAlwaysOnTop=" + this.CenterClockAlwaysOnTop,
             "CenterClockScalePercent=" + this.CenterClockScalePercent.ToString(CultureInfo.InvariantCulture),
+            "CenterClockStyle=" + this.CenterClockStyle,
             "GuardSleepEnabled=" + this.GuardSleepEnabled,
             "GuardSleepSinceUtcTicks=" + this.GuardSleepSinceUtcTicks.ToString(CultureInfo.InvariantCulture),
             "GuardDisplayMinutes=" + this.GuardDisplayMinutes.ToString(CultureInfo.InvariantCulture),
@@ -4204,6 +4226,20 @@ internal sealed class WidgetSettings
         if (string.Equals(key, "CenterClockAlwaysOnTop", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out boolValue))
         {
             settings.CenterClockAlwaysOnTop = boolValue;
+            return;
+        }
+
+        if (string.Equals(key, "CenterClockStyle", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                settings.CenterClockStyle = (CenterClockStyle)Enum.Parse(typeof(CenterClockStyle), value, true);
+            }
+            catch (ArgumentException)
+            {
+                settings.CenterClockStyle = CenterClockStyle.Tape;
+            }
+
             return;
         }
 
@@ -7590,8 +7626,9 @@ internal sealed class WidgetSettings
             defaults.CenterClockShowSeconds &&
             defaults.CenterClockShowDate &&
             !defaults.CenterClockAlwaysOnTop &&
-            defaults.CenterClockScalePercent == DefaultCenterClockScalePercent,
-            "Center clock defaults must be: on, seconds, date, desktop layer, 100%.");
+            defaults.CenterClockScalePercent == DefaultCenterClockScalePercent &&
+            defaults.CenterClockStyle == CenterClockStyle.Tape,
+            "Center clock defaults must be: on, seconds, date, desktop layer, 100%, tape.");
 
         string root = Path.Combine(Path.GetTempPath(), "DesktopCodexAssistant-centerclock-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -7603,6 +7640,7 @@ internal sealed class WidgetSettings
             defaults.CenterClockShowDate = false;
             defaults.CenterClockAlwaysOnTop = true;
             defaults.CenterClockScalePercent = 135;
+            defaults.CenterClockStyle = CenterClockStyle.Hollow;
             defaults.SaveToPath(path, true);
 
             WidgetSettings loaded = LoadFromPath(path, false).Clone();
@@ -7611,8 +7649,9 @@ internal sealed class WidgetSettings
                 !loaded.CenterClockShowSeconds &&
                 !loaded.CenterClockShowDate &&
                 loaded.CenterClockAlwaysOnTop &&
-                loaded.CenterClockScalePercent == 135,
-                "Center clock five-key save/load/clone roundtrip failed.");
+                loaded.CenterClockScalePercent == 135 &&
+                loaded.CenterClockStyle == CenterClockStyle.Hollow,
+                "Center clock six-key save/load/clone roundtrip failed.");
 
             WidgetSettings bounds = loaded.Clone();
             bounds.CenterClockScalePercent = 5;
@@ -7621,6 +7660,17 @@ internal sealed class WidgetSettings
             bounds.CenterClockScalePercent = 5000;
             bounds.Normalize();
             AssertLayout(bounds.CenterClockScalePercent == MaxCenterClockScalePercent, "Center clock scale upper bound failed.");
+            bounds.CenterClockStyle = (CenterClockStyle)42;
+            bounds.Normalize();
+            AssertLayout(bounds.CenterClockStyle == CenterClockStyle.Tape, "An unknown center clock style must fall back to the tape.");
+
+            File.WriteAllLines(path, new string[] { "Version=113", "CenterClockEnabled=False", "CenterClockScalePercent=80" }, SharedEncoding.Utf8NoBom);
+            WidgetSettings fromV113 = LoadFromPath(path, false);
+            AssertLayout(
+                fromV113.CenterClockStyle == CenterClockStyle.Tape &&
+                !fromV113.CenterClockEnabled &&
+                fromV113.CenterClockScalePercent == 80,
+                "Center clock v113 to v114 migration must add the tape style and keep the saved switches.");
 
             File.WriteAllLines(path, new string[] { "Version=112" }, SharedEncoding.Utf8NoBom);
             WidgetSettings migrated = LoadFromPath(path, false);
@@ -7629,7 +7679,8 @@ internal sealed class WidgetSettings
                 migrated.CenterClockShowSeconds &&
                 migrated.CenterClockShowDate &&
                 !migrated.CenterClockAlwaysOnTop &&
-                migrated.CenterClockScalePercent == DefaultCenterClockScalePercent,
+                migrated.CenterClockScalePercent == DefaultCenterClockScalePercent &&
+                migrated.CenterClockStyle == CenterClockStyle.Tape,
                 "Center clock v112 to v113 migration must arm the clock on the desktop layer.");
         }
         finally
@@ -7637,7 +7688,7 @@ internal sealed class WidgetSettings
             try { Directory.Delete(root, true); } catch { }
         }
 
-        Console.WriteLine("Center clock settings: PASS defaults, five-key roundtrip, scale bounds, migrate(v112->v113)");
+        Console.WriteLine("Center clock settings: PASS defaults, six-key roundtrip, scale and style bounds, migrate(v112->v113->v114)");
     }
 
     private static void RunCalendarBoardSettingsSelfTest()

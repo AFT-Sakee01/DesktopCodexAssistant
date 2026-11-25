@@ -35,6 +35,8 @@ internal sealed partial class CenterClockWidgetForm : LayeredWidgetFormBase
     // side without relying on the tolerance.
     private const int TimerGuardMs = 2;
     private const int MinimumTimerIntervalMs = 15;
+    // Largest share of the screen's width or height the clock may take, whatever its scale setting.
+    private const float MaximumScreenShare = 0.94f;
 
     private readonly System.Windows.Forms.Timer clockTimer;
     private Func<DateTime> nowProvider;
@@ -342,8 +344,23 @@ internal sealed partial class CenterClockWidgetForm : LayeredWidgetFormBase
     // owed even if the displayed time did not change.
     private bool ApplyGeometry()
     {
+        Rectangle screen = ResolveScreenBounds();
+        // The large styles are sized for a 1440-wide desktop and the user may scale them up to
+        // 200%. Whatever the setting asks for, the window must stay inside the screen it is centred
+        // on, so the layer scale is reduced until it does. Recomputed from the setting every time:
+        // a later, larger screen gets the full size back.
+        ApplyLayerScaleFromSettings(this.CurrentSettings);
         Size size = MeasureWindowSize();
-        Point origin = ApplySelfTestOffscreenOffset(ResolveOrigin(ResolveScreenBounds(), size));
+        float fit = Math.Min(
+            screen.Width * MaximumScreenShare / Math.Max(1, size.Width),
+            screen.Height * MaximumScreenShare / Math.Max(1, size.Height));
+        if (fit < 1.0f)
+        {
+            SetLayerScale(this.LayerScale * fit);
+            size = MeasureWindowSize();
+        }
+
+        Point origin = ApplySelfTestOffscreenOffset(ResolveOrigin(screen, size));
         Rectangle bounds = new Rectangle(origin, size);
         if (this.Bounds == bounds)
         {
