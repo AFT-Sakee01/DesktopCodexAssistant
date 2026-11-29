@@ -1,6 +1,6 @@
 # 中央小组件架构
 
-适用版本：2.0.1.23
+适用版本：2.0.1.26
 一句话定位：屏幕中央的小组件板块及其唯一成员——中央时钟——的版式、对时、层级、显隐与成本边界的唯一事实源。
 
 ## 1. 板块定位
@@ -102,7 +102,7 @@
 | 桌面层（默认，`CenterClockAlwaysOnTop = false`） | 非置顶，`HWND_BOTTOM`，紧贴桌面之上 | 被任何应用窗口自然遮住；全局隐藏热键；布局编辑 |
 | 置顶（`CenterClockAlwaysOnTop = true`） | 与右侧方块相同的 Seelen/Codex 感知置顶插入位 | 同上两项，另加 `VisibilityMode` 的全屏/最大化/遮挡策略 |
 
-- **显示桌面（Win+D）**：系统不最小化窗口，而是把桌面外壳窗口（`Progman`/`WorkerW`）抬到所有非置顶窗口之上，会盖住桌面层时钟。`NotifyForegroundChanged` 在前台窗口是桌面外壳、且它位于时钟之上（`NativeMethods.IsRaisedDesktopShellWindowAbove`）时把时钟临时抬入置顶带；前台换成其他窗口即放回 `HWND_BOTTOM`。普通地点一下桌面不会触发抬升。
+- **显示桌面（Win+D）**：系统不最小化窗口，而是把桌面外壳窗口（`Progman`/`WorkerW`）抬到所有非置顶窗口之上，会盖住桌面层时钟。`NotifyForegroundChanged` 把判定交给纯函数 `ShouldRaiseForShownDesktop`，三条同时成立才把时钟临时抬入置顶带：前台窗口是桌面外壳（`NativeMethods.IsDesktopShellWindow`）；外壳位于时钟之上（`NativeMethods.IsRaisedDesktopShellWindowAbove`）或时钟已处于抬升态；外壳之上没有任何与时钟矩形相交的可见应用窗口（`NativeMethods.HasApplicationWindowAboveShell`，跳过最小化、DWM 隐藏、置顶和本进程窗口）。第三条不可省：时钟沉到 `HWND_BOTTOM` 后本来就在外壳之下，只凭前两条，普通地点一下桌面就会把时钟抬到仍开着的非最大化窗口之上。每次前台事件都重新求值；前台换成其他窗口即放回 `HWND_BOTTOM`。层级切换各写一条 Info 日志。
 - 驱动来源只有宿主已在接收的前台事件，以及既有 Win+D 恢复定时器的一次补判；不新增钩子。
 - "隐藏两侧表面"开关不作用于中央小组件。
 - `VisibilityMode = AlwaysVisible` 时跟踪器只收前台事件，置顶时钟与方块一样始终可见。

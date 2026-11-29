@@ -1027,6 +1027,26 @@ internal sealed partial class CenterClockWidgetForm
 
     private static void VerifyPresenceAndLayer()
     {
+        // The show-desktop lift: (foreground is shell, already raised, shell above clock, app over clock).
+        AssertSelfTest(
+            ShouldRaiseForShownDesktop(true, false, true, false),
+            "a raised desktop with nothing over the clock must lift it");
+        AssertSelfTest(
+            !ShouldRaiseForShownDesktop(true, false, true, true),
+            "clicking the desktop while an application window still covers the clock must not lift it");
+        AssertSelfTest(
+            !ShouldRaiseForShownDesktop(true, true, false, true),
+            "a lifted clock must drop as soon as an application window covers it again");
+        AssertSelfTest(
+            ShouldRaiseForShownDesktop(true, true, false, false),
+            "a lifted clock stays lifted while the bare desktop is still foreground");
+        AssertSelfTest(
+            !ShouldRaiseForShownDesktop(false, true, true, false),
+            "any non-shell foreground window sends the clock back to the desktop layer");
+        AssertSelfTest(
+            !ShouldRaiseForShownDesktop(true, false, false, false),
+            "a clock already above the desktop needs no lift");
+
         WidgetSettings settings = WidgetSettings.CreateDefaults();
         settings.Normalize();
         using (CenterClockWidgetForm form = new CenterClockWidgetForm(settings))
