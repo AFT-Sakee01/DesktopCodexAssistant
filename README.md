@@ -1,6 +1,6 @@
 # Desktop Codex Assistant（UX3407N / UX3607O 专调版）
 
-适用版本：2.0.1.28
+适用版本：2.0.1.29
 
 A Windows-on-Arm desktop workspace for AI-assisted development: thirteen right-edge metric/quota tiles, nine left-edge dock tabs and boards, a centre widget section with a clock, an operation panel, and an on-demand settings window. Sampling and Radar coordination run in hidden owners. Tuned for ASUS UX3407N / UX3607O; ARM64 is the formal build target.
 

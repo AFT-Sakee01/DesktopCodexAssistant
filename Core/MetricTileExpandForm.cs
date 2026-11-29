@@ -558,9 +558,11 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
     }
 
     // The chart is the panel's background: it runs from just under the top caption row down to the
-    // bottom strip, filling the whole panel, and the header text floats over it on a light veil with
-    // semi-transparent glyphs (see DrawFloatingHeader) so peaks read through the text instead of being
-    // clipped by an opaque scrim.
+    // bottom strip, filling the whole panel. Every chart panel then lays DrawRadarQuotaScrims over it
+    // before any text: a fade from the left edge behind the header and one into the right edge behind
+    // the conclusion, leaving the middle of the curve untouched. Until 2.0.1.29 the six performance
+    // panels relied on the 60-alpha veils alone so peaks would read through the text, and in practice
+    // curves, endpoint dots and CPU's red core bars ran straight through the headline and conclusion.
     private RectangleF GroundRect(RectangleF content, bool hasStrip)
     {
         return GroundRect(content, hasStrip, false);
@@ -1052,6 +1054,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         RectangleF ground = GroundRect(content, false, true);
         DrawCoreBars(g, ground, cores, accent);
         DrawSpark(g, ground, this.feed.CpuHistory, accent, 100.0, true, true);
+        DrawRadarQuotaScrims(g, content);
 
         DrawFloatingHeader(g, content, accent, "CPU",
             Math.Round(s.CpuPercent).ToString("0", CultureInfo.InvariantCulture), "%", null);
@@ -1123,6 +1126,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         DrawSparkLineOnly(g, ground, this.feed.MemoryHardwareReservedHistory,
             DesignTokens.Colors.Warning, 100.0, 225, true);
         DrawMemoryPressureHistory(g, StripRect(content), this.feed.MemoryPressureHistory, s);
+        DrawRadarQuotaScrims(g, content);
 
         DrawFloatingHeader(g, content, accent, "MEM",
             Math.Round(s.MemoryPercent).ToString("0", CultureInfo.InvariantCulture), "%",
@@ -1238,6 +1242,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
 
         double capacityPercent = s.DiskTotalGb > 0.0 ? s.DiskUsedGb / s.DiskTotalGb * 100.0 : 0.0;
         DrawSegmentBar(g, StripRect(content), new double[] { capacityPercent }, new Color[] { accent }, new int[] { 215 });
+        DrawRadarQuotaScrims(g, content);
 
         DrawFloatingHeader(g, content, accent, "DISK",
             Math.Round(s.DiskPercent).ToString("0", CultureInfo.InvariantCulture), "%", null);
@@ -1272,6 +1277,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
             this.feed.NetworkSentHistory,
             DesignTokens.Colors.AccentSoft,
             DesignTokens.Colors.Danger);
+        DrawRadarQuotaScrims(g, content);
 
         // Prefix dropped: the SSID already identifies a wireless link, and the sub line has to fit.
         string link = s.NetworkConnected
@@ -1432,6 +1438,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         DrawSpark(g, ground, load, accent, 100.0, true, true);
         DrawSparkLineOnly(g, ground, memory, accent, 100.0, 115, false);
         DrawSegmentBar(g, StripRect(content), new double[] { memoryPercent }, new Color[] { accent }, new int[] { 200 });
+        DrawRadarQuotaScrims(g, content);
 
         DrawFloatingHeader(g, content, accent, label,
             Math.Round(MetricTileModel.Clamp(percent, 0.0, 100.0)).ToString("0", CultureInfo.InvariantCulture), "%",
@@ -2266,6 +2273,8 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         DrawQuotaWindowStrip(g, content, dataAccent, r);
     }
 
+    // Shared by every chart panel (quota, PWR, DeepSeek and the six performance panels), not only
+    // the radar ones its name comes from. Callers paint it after the chart and before any text.
     private void DrawRadarQuotaScrims(Graphics g, RectangleF content)
     {
         float leftWidth = Math.Min(content.Width * 0.60f, S(302));
