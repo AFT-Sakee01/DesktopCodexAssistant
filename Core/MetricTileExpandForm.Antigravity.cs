@@ -20,8 +20,10 @@ internal sealed partial class MetricTileExpandForm
         Font titleFont = this.antigravityFonts.GetUi(S(14), FontStyle.Bold);
         Font valueFont = this.antigravityFonts.GetMono(S(23), FontStyle.Bold);
         Font detailFont = this.antigravityFonts.GetUi(S(11), FontStyle.Regular);
+        string title = gemini ? "ANTIGRAVITY · GEMINI" : "ANTIGRAVITY · GPT / CLD";
         using (SolidBrush brush = new SolidBrush(dataColor))
-            g.DrawString(gemini ? "ANTIGRAVITY · GEMINI" : "ANTIGRAVITY · GPT / CLD", titleFont, brush, content.Location);
+            g.DrawString(title, titleFont, brush, content.Location);
+        ProbeText(g, "title", title, titleFont, content.Location);
 
         // Heights come from real font metrics. Each column owns a quota window; absent reset data
         // never turns into a guessed five-hour countdown or a fabricated refill.
@@ -55,9 +57,15 @@ internal sealed partial class MetricTileExpandForm
         using (SolidBrush text = new SolidBrush(DesignTokens.Colors.TextStrong))
         using (SolidBrush muted = new SolidBrush(DesignTokens.Colors.TextMuted))
         {
+            string block = "window:" + label;
             g.DrawString(label, detailFont, color, rect.X, rect.Y);
+            ProbeText(g, block, label, detailFont, new PointF(rect.X, rect.Y));
             float labelWidth = g.MeasureString(label, detailFont).Width;
-            if (neutral) g.DrawString(value, valueFont, text, rect.X + labelWidth + S(8), rect.Y - S(3));
+            if (neutral)
+            {
+                g.DrawString(value, valueFont, text, rect.X + labelWidth + S(8), rect.Y - S(3));
+                ProbeText(g, block, value, valueFont, new PointF(rect.X + labelWidth + S(8), rect.Y - S(3)));
+            }
             float barY = rect.Y + Math.Max(valueFont.GetHeight(g), detailFont.GetHeight(g)) + S(2);
             using (SolidBrush track = new SolidBrush(DesignTokens.White(24)))
                 g.FillRectangle(track, rect.X, barY, rect.Width, S(3));
@@ -75,6 +83,7 @@ internal sealed partial class MetricTileExpandForm
                         remaining.Hours.ToString(CultureInfo.InvariantCulture) + "时" + remaining.Minutes.ToString(CultureInfo.InvariantCulture) + "分";
                 }
                 g.DrawString(reset, detailFont, muted, rect.X, barY + S(5));
+                ProbeText(g, block, reset, detailFont, new PointF(rect.X, barY + S(5)));
             }
         }
     }

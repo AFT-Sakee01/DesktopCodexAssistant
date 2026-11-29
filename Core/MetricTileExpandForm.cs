@@ -33,8 +33,8 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
     // level-two state; white/neutral text therefore remains hidden until burn-in protection exits.
     private bool burnInPresentationRestored;
     private bool quotaRevivalVisible;
-    // Where the last-24-hour watts peak landed on the curve, so the badge annotates the data point
-    // instead of floating at a hard-coded x in the middle of the panel.
+    // Where the last-24-hour watts peak landed on the curve; DrawPowerHistory rings that sample so
+    // the footer's "24h 峰值" reading can be traced back to its point.
     private PointF powerPeakAnchor;
     private bool powerPeakAnchorKnown;
 
@@ -477,15 +477,18 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         using (SolidBrush suffixBrush = new SolidBrush(DesignTokens.WithAlpha(DesignTokens.Colors.TextMuted, 188)))
         {
             g.DrawString(label, labelFont, labelBrush, content.X, content.Y + S(9));
+            ProbeText(g, "header", label, labelFont, new PointF(content.X, content.Y + S(9)));
             float labelW = g.MeasureString(label, labelFont).Width;
             float vx = content.X + labelW + S(8);
             if (drawNeutralText && !string.IsNullOrEmpty(value))
             {
                 g.DrawString(value, valueFont, valueBrush, vx, content.Y);
+                ProbeText(g, "header", value, valueFont, new PointF(vx, content.Y));
                 if (!string.IsNullOrEmpty(suffix))
                 {
                     float valueW = g.MeasureString(value, valueFont).Width;
                     g.DrawString(suffix, suffixFont, suffixBrush, vx + valueW - S(6), content.Y + S(14));
+                    ProbeText(g, "header", suffix, suffixFont, new PointF(vx + valueW - S(6), content.Y + S(14)));
                 }
             }
         }
@@ -493,8 +496,65 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         if (drawNeutralText && !string.IsNullOrEmpty(subLine))
         {
             DrawText(g, subLine, content.X, content.Y + S(ValueSize) + S(2), S(SubSize) * 0.92f,
-                DesignTokens.WithAlpha(DesignTokens.Colors.TextMuted, 180), FontStyle.Regular);
+                DesignTokens.WithAlpha(DesignTokens.Colors.TextMuted, 180), FontStyle.Regular, "header");
         }
+    }
+
+    // -- Text-collision probe (self-test only) -----------------------------
+    // Every independently placed text block reports the ink box of what it just painted. The
+    // self-test unions the boxes per block name and fails when two different blocks overlap or a
+    // block leaves the panel: the PWR peak badge was painted over the "PWR" header for most peak
+    // positions and no test noticed, because each block was only ever placed relative to itself.
+    // Null outside the self-test, so the runtime cost is one null check per draw.
+    private Dictionary<string, RectangleF> textBlockProbe;
+
+    private void ProbeText(Graphics g, string block, string text, Font font, PointF origin)
+    {
+        if (this.textBlockProbe == null || string.IsNullOrEmpty(text) || font == null)
+        {
+            return;
+        }
+
+        using (GraphicsPath path = new GraphicsPath())
+        using (StringFormat format = new StringFormat())
+        {
+            path.AddString(text, font.FontFamily, (int)font.Style, ResolveEmPixels(g, font), origin, format);
+            AddProbeBox(block, path.GetBounds());
+        }
+    }
+
+    private void ProbeText(Graphics g, string block, string text, Font font, RectangleF layout, StringFormat format)
+    {
+        if (this.textBlockProbe == null || string.IsNullOrEmpty(text) || font == null)
+        {
+            return;
+        }
+
+        using (GraphicsPath path = new GraphicsPath())
+        {
+            path.AddString(text, font.FontFamily, (int)font.Style, ResolveEmPixels(g, font), layout, format);
+            AddProbeBox(block, path.GetBounds());
+        }
+    }
+
+    private static float ResolveEmPixels(Graphics g, Font font)
+    {
+        // GraphicsPath.AddString takes the em size in world units (pixels on these bitmaps). Pixel
+        // fonts are already there; anything else goes through the target's own DPI.
+        return font.Unit == GraphicsUnit.Pixel ? font.Size : font.SizeInPoints * g.DpiY / 72.0f;
+    }
+
+    private void AddProbeBox(string block, RectangleF ink)
+    {
+        if (ink.Width <= 0.0f || ink.Height <= 0.0f)
+        {
+            return;
+        }
+
+        RectangleF existing;
+        this.textBlockProbe[block] = this.textBlockProbe.TryGetValue(block, out existing)
+            ? RectangleF.Union(existing, ink)
+            : ink;
     }
 
     // The chart is the panel's background: it runs from just under the top caption row down to the
@@ -695,7 +755,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         return draw ? cursor : cursor - x;
     }
 
-    private static float DrawFooterText(Graphics g, string text, Font font, Color color, RectangleF band,
+    private float DrawFooterText(Graphics g, string text, Font font, Color color, RectangleF band,
         float x, bool draw, float trailingGap)
     {
         if (string.IsNullOrEmpty(text))
@@ -710,7 +770,9 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
             using (StringFormat format = new StringFormat(StringFormatFlags.NoWrap))
             {
                 format.LineAlignment = StringAlignment.Center;
-                g.DrawString(text, font, brush, new RectangleF(x, band.Y, size.Width + 2.0f, band.Height), format);
+                RectangleF layout = new RectangleF(x, band.Y, size.Width + 2.0f, band.Height);
+                g.DrawString(text, font, brush, layout, format);
+                ProbeText(g, "footer", text, font, layout, format);
             }
         }
 
@@ -754,9 +816,9 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         }
 
         DrawRightAlignedText(g, main, rect, rect.Y, S(ConclusionMainSize),
-            DesignTokens.WithAlpha(color, 250), FontStyle.Bold);
+            DesignTokens.WithAlpha(color, 250), FontStyle.Bold, "conclusion");
         DrawRightAlignedText(g, status, rect, rect.Y + S(28), S(ConclusionStatusSize),
-            DesignTokens.WithAlpha(color, 228), FontStyle.Bold);
+            DesignTokens.WithAlpha(color, 228), FontStyle.Bold, "conclusion");
     }
 
     private void DrawCaption(Graphics g, RectangleF rect, string text)
@@ -771,11 +833,14 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         using (StringFormat format = new StringFormat(StringFormatFlags.NoWrap))
         {
             format.Alignment = StringAlignment.Far;
-            g.DrawString(text, font, brush, new RectangleF(rect.X, rect.Y, rect.Width, S(CaptionSize) + S(3)), format);
+            RectangleF layout = new RectangleF(rect.X, rect.Y, rect.Width, S(CaptionSize) + S(3));
+            g.DrawString(text, font, brush, layout, format);
+            ProbeText(g, "caption", text, font, layout, format);
         }
     }
 
-    private void DrawText(Graphics g, string text, float x, float y, float pixelSize, Color color, FontStyle style)
+    private void DrawText(Graphics g, string text, float x, float y, float pixelSize, Color color, FontStyle style,
+        string probeBlock)
     {
         if (!ShouldDrawNeutralText(this.burnInVisualLevel))
         {
@@ -786,6 +851,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         using (SolidBrush brush = new SolidBrush(color))
         {
             g.DrawString(text, font, brush, x, y);
+            ProbeText(g, probeBlock, text, font, new PointF(x, y));
         }
     }
 
@@ -1387,12 +1453,11 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         DrawRadarQuotaScrims(g, content);
         DrawPowerIdentity(g, content, accent, p);
         DrawPowerForecast(g, content, accent, p, day);
-        DrawPowerPeakBadge(g, content, day);
         // No control on this panel is clickable any more. The 80% ceiling used to live here as a
         // pressable chip; pausing protection now belongs solely to the GUARD board, and the ceiling
         // itself is already stated by the forecast ("到80%" / "已到 80% 上限"), so a second read-only
         // copy of it in the footer was redundant. The footer therefore owns its full width.
-        DrawPowerFooter(g, content, p, content.Right);
+        DrawPowerFooter(g, content, p, day, content.Right);
         DrawPowerBatteryStrip(g, content, accent, p, day);
     }
 
@@ -1460,6 +1525,18 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
 
         DrawSpark(g, ground, watts, wattsColor, Math.Max(1.0, wattsPeak), true, false);
         DrawSparkLineOnly(g, ground, battery, batteryColor, 100.0, 205, true);
+
+        // A ring on the peak sample ties the footer's "24h 峰值" reading to its point on the curve.
+        // It is painted here, before the header/conclusion scrims, so a peak that falls under the
+        // floating text fades with the rest of the curve instead of sitting on top of the glyphs.
+        if (this.powerPeakAnchorKnown)
+        {
+            float ring = Math.Max(2.0f, S(3.2f));
+            using (Pen pen = new Pen(DesignTokens.WithAlpha(wattsColor, 235), Math.Max(1.0f, S(1.2f))))
+            {
+                g.DrawEllipse(pen, this.powerPeakAnchor.X - ring, this.powerPeakAnchor.Y - ring, ring * 2.0f, ring * 2.0f);
+            }
+        }
     }
 
     // Same headline shape as every other panel. The battery outline this replaces carried only the
@@ -1511,42 +1588,19 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         DrawConclusion(g, content, stateColor, forecast.Main, forecast.Status);
     }
 
-    // Anchored to the peak sample and clamped inside the content box, so it reads as a chart
-    // annotation rather than a fourth line of text in the middle of the panel.
-    private void DrawPowerPeakBadge(Graphics g, RectangleF content, SystemDayBoardSnapshot day)
-    {
-        double peak = ResolvePowerWattsPeak(day);
-        if (peak <= 0.0 || !this.powerPeakAnchorKnown || !ShouldDrawNeutralText(this.burnInVisualLevel))
-        {
-            return;
-        }
-
-        Color color = MetricTileForm.ResolveBurnInRingColor(
-            DesignTokens.Colors.Warning,
-            this.burnInVisualLevel,
-            this.burnInPresentationRestored);
-        string text = "▲ " + peak.ToString("0.0", CultureInfo.InvariantCulture) + " W";
-        float size = S(10.5f);
-        using (Font font = new Font("Segoe UI", size, FontStyle.Bold, GraphicsUnit.Pixel))
-        {
-            float width = g.MeasureString(text, font).Width;
-            // The peak always resolves to the top of its own scale, so the label goes just below the
-            // point: placing it above would drop it straight into the caption row.
-            float y = Math.Max(this.powerPeakAnchor.Y + S(2), content.Y + S(CaptionSize) + S(3));
-            RectangleF conclusion = ConclusionRect(content);
-            float rightBound = y + size >= conclusion.Y && y <= conclusion.Bottom
-                ? conclusion.X - S(6)
-                : content.Right;
-            float x = this.powerPeakAnchor.X - width / 2.0f;
-            x = Math.Max(content.X, Math.Min(x, rightBound - width));
-            using (SolidBrush brush = new SolidBrush(DesignTokens.WithAlpha(color, 240)))
-            {
-                g.DrawString(text, font, brush, x, y);
-            }
-        }
-    }
-
-    private void DrawPowerFooter(Graphics g, RectangleF content, PowerStripSnapshot power, float rightLimit)
+    // The 24h watts peak used to be a free-floating "▲ 30.4 W" badge anchored just below the peak
+    // sample. The peak of a self-scaled series always sits on the top row of the chart, and that row
+    // is exactly where the floating header (left) and the conclusion (right) live, so for most peak
+    // positions the badge was painted over "PWR"/the headline value or nudged far from its point.
+    // Same remedy as the System Day board (2.0.0.59): the reading moves into the footer legend row,
+    // whose segments are measured and dropped whole instead of overlapping, and a ring on the curve
+    // (DrawPowerHistory) marks where it happened. The swatch doubles as the legend for the watts line.
+    private void DrawPowerFooter(
+        Graphics g,
+        RectangleF content,
+        PowerStripSnapshot power,
+        SystemDayBoardSnapshot day,
+        float rightLimit)
     {
         RectangleF band = FooterRect(content, true);
         float x = DrawPowerModeIndicator(g, band, power);
@@ -1555,11 +1609,19 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
             ? MetricTileForm.ResolveBurnInRingColor(
                 DesignTokens.Colors.Success, this.burnInVisualLevel, this.burnInPresentationRestored)
             : DesignTokens.Colors.GlyphMuted;
+        double peak = ResolvePowerWattsPeak(day);
+        Color wattsColor = MetricTileForm.ResolveBurnInRingColor(
+            DesignTokens.Colors.Warning, this.burnInVisualLevel, this.burnInPresentationRestored);
         DrawFooterBand(g, content, true, new FooterSegment[]
         {
             FooterSegment.Make("省电", saverActive ? "开" : "关", null)
                 .WithValueColor(DesignTokens.WithAlpha(saverColor, 245))
-                .WithSwatch(saverColor)
+                .WithSwatch(saverColor),
+            peak > 0.0
+                ? FooterSegment.Make("24h 峰值", peak.ToString("0.0", CultureInfo.InvariantCulture) + " W", null)
+                    .WithValueColor(DesignTokens.WithAlpha(wattsColor, 245))
+                    .WithSwatch(wattsColor)
+                : null
         }, rightLimit, x);
     }
 
@@ -2082,6 +2144,11 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         RectangleF ground = GroundRect(content, true, true);
         double max = Math.Max(d.ReferenceBalance, d.Balance);
         DrawSpark(g, ground, balances, chartColor, max <= 0.0 ? 1.0 : max, true, false);
+        // Same scrims as the Codex/Claude quota panels. A balance series is scaled to its own
+        // maximum, so the line spends its whole life on the top rows of the ground and ran straight
+        // through "88.5 CNY" and the runway conclusion; the 60-alpha veil alone could not separate
+        // them.
+        DrawRadarQuotaScrims(g, content);
         DrawCaption(g, content, d.RunwayKnown ? "按近 24h 趋势" : "DEEPSEEK · 48h 余额");
 
         string balance = d.Known ? d.Balance.ToString("0.##", CultureInfo.InvariantCulture) : "--";
@@ -2094,13 +2161,16 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         using (SolidBrush suffixBrush = new SolidBrush(DesignTokens.WithAlpha(DesignTokens.Colors.TextMuted, 200)))
         {
             g.DrawString("DS", labelFont, labelBrush, content.X, content.Y + S(9));
+            ProbeText(g, "header", "DS", labelFont, new PointF(content.X, content.Y + S(9)));
             float labelWidth = g.MeasureString("DS", labelFont).Width;
             if (ShouldDrawNeutralText(this.burnInVisualLevel))
             {
                 float valueX = content.X + labelWidth + S(8);
                 g.DrawString(balance, valueFont, valueBrush, valueX, content.Y);
+                ProbeText(g, "header", balance, valueFont, new PointF(valueX, content.Y));
                 float valueWidth = g.MeasureString(balance, valueFont).Width;
                 g.DrawString(currency, suffixFont, suffixBrush, valueX + valueWidth + S(2), content.Y + S(14));
+                ProbeText(g, "header", currency, suffixFont, new PointF(valueX + valueWidth + S(2), content.Y + S(14)));
             }
         }
 
@@ -2111,6 +2181,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         using (SolidBrush usageBrush = new SolidBrush(DesignTokens.WithAlpha(usageColor, 245)))
         {
             g.DrawString(usage, usageFont, usageBrush, content.X, content.Y + S(36));
+            ProbeText(g, "header", usage, usageFont, new PointF(content.X, content.Y + S(36)));
         }
 
         // Runway becomes the single conclusion; account state, refresh time and the service verdict
@@ -2231,6 +2302,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         {
             float labelY = content.Y + S(6);
             g.DrawString(r.FamilyLabel, labelFont, labelBrush, content.X, labelY);
+            ProbeText(g, "header", r.FamilyLabel, labelFont, new PointF(content.X, labelY));
             if (drawNeutral)
             {
                 float labelWidth = g.MeasureString(r.FamilyLabel, labelFont).Width;
@@ -2239,10 +2311,12 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
                     : "--";
                 float valueX = content.X + labelWidth + S(8);
                 g.DrawString(balance, valueFont, valueBrush, valueX, content.Y);
+                ProbeText(g, "header", balance, valueFont, new PointF(valueX, content.Y));
                 float valueWidth = g.MeasureString(balance, valueFont).Width;
                 if (r.QuotaKnown)
                 {
                     g.DrawString("%", suffixFont, suffixBrush, valueX + valueWidth - S(4), content.Y + S(13));
+                    ProbeText(g, "header", "%", suffixFont, new PointF(valueX + valueWidth - S(4), content.Y + S(13)));
                 }
             }
         }
@@ -2261,7 +2335,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
                 FormatForecastHours(r.BurnObservedHours))
             : (r.CalendarRunwayKnown ? model + " · 近 24h 节奏已建立" : model + " · 趋势采样中");
         DrawText(g, sampleText, content.X, content.Y + S(36), S(12.5f),
-            DesignTokens.WithAlpha(DesignTokens.Colors.TextMuted, 210), FontStyle.Regular);
+            DesignTokens.WithAlpha(DesignTokens.Colors.TextMuted, 210), FontStyle.Regular, "header");
 
         // Name the owning Codex account. Balances and forecast are that account's alone, so a reader
         // who switches accounts can tell at a glance which sign-in these numbers describe.
@@ -2269,7 +2343,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         if (!string.IsNullOrEmpty(accountText))
         {
             DrawText(g, accountText, content.X, content.Y + S(52), S(11.5f),
-                DesignTokens.WithAlpha(DesignTokens.Colors.TextMuted, 170), FontStyle.Regular);
+                DesignTokens.WithAlpha(DesignTokens.Colors.TextMuted, 170), FontStyle.Regular, "header");
         }
     }
 
@@ -2299,6 +2373,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         float pixelSize,
         Color color,
         FontStyle style,
+        string probeBlock,
         float rightInset = 0.0f)
     {
         if (string.IsNullOrEmpty(text))
@@ -2311,8 +2386,9 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         using (StringFormat format = new StringFormat(StringFormatFlags.NoWrap))
         {
             format.Alignment = StringAlignment.Far;
-            g.DrawString(text, font, brush,
-                new RectangleF(rect.X, y, Math.Max(1.0f, rect.Width - rightInset), pixelSize + S(5)), format);
+            RectangleF layout = new RectangleF(rect.X, y, Math.Max(1.0f, rect.Width - rightInset), pixelSize + S(5));
+            g.DrawString(text, font, brush, layout, format);
+            ProbeText(g, probeBlock, text, font, layout, format);
         }
     }
 
@@ -2490,6 +2566,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
             float width = g.MeasureString(text, font).Width;
             float left = Math.Max(rect.X, Math.Min(x - width / 2.0f, rect.Right - width));
             g.DrawString(text, font, brush, left, rect.Bottom - size - S(2));
+            ProbeText(g, "marker:" + text, text, font, new PointF(left, rect.Bottom - size - S(2)));
         }
     }
 
@@ -2573,13 +2650,13 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
             }
         }
 
+        // Only "现在" is labelled. A "周重置" label used to sit at the right end of the ground, which
+        // is inside the conclusion column: it collided with the conclusion's status line and the
+        // right-hand scrim painted over it, so it never showed. The dotted reset line stays, and the
+        // footer's "周窗口 … @MM/dd HH:mm" segment already names the reset time.
         if (ShouldDrawNeutralText(this.burnInVisualLevel))
         {
             DrawBurnDownMarker(g, rect, historyRight, "现在");
-            if (r.WeeklyResetKnown && r.HoursToReset > 0.0)
-            {
-                DrawBurnDownMarker(g, rect, rect.Right - S(2), "周重置");
-            }
         }
 
         PointF endPoint = pts[pts.Length - 1];
@@ -2626,10 +2703,12 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
             }
 
             float textY = band.Y + (band.Height - S(SubSize)) / 2.0f;
+            string row = "guard" + i.ToString(CultureInfo.InvariantCulture);
             DrawText(g, entry.Label, band.X + S(10), textY, S(SubSize),
-                entry.Active ? DesignTokens.Colors.TextStrong : DesignTokens.Colors.TextMuted, FontStyle.Bold);
+                entry.Active ? DesignTokens.Colors.TextStrong : DesignTokens.Colors.TextMuted, FontStyle.Bold,
+                row + ".label");
             DrawText(g, entry.Description, band.X + S(92), textY + S(1), S(SubSize) * 0.86f,
-                DesignTokens.Colors.GlyphMuted, FontStyle.Regular);
+                DesignTokens.Colors.GlyphMuted, FontStyle.Regular, row + ".description");
 
             if (ShouldDrawNeutralText(this.burnInVisualLevel))
             {
@@ -2638,7 +2717,9 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
                 using (StringFormat fmt = new StringFormat(StringFormatFlags.NoWrap))
                 {
                     fmt.Alignment = StringAlignment.Far;
-                    g.DrawString(entry.Detail, font, brush, new RectangleF(band.X, textY, band.Width - S(10), band.Height), fmt);
+                    RectangleF layout = new RectangleF(band.X, textY, band.Width - S(10), band.Height);
+                    g.DrawString(entry.Detail, font, brush, layout, fmt);
+                    ProbeText(g, row + ".detail", entry.Detail, font, layout, fmt);
                 }
             }
         }
@@ -2938,7 +3019,224 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
             }
         }
 
-        Console.WriteLine("Metric tile expand: PASS Radar-module size, placement, large mode, level-two neutral-text suppression, PWR graphical runway states");
+        RunTextCollisionSelfTest();
+
+        Console.WriteLine("Metric tile expand: PASS Radar-module size, placement, large mode, level-two neutral-text suppression, PWR graphical runway states, text-block collisions");
+    }
+
+    // Every panel is laid out as independently placed text blocks (header, caption, conclusion,
+    // footer, chart markers) floating over a full-bleed chart. Each block is positioned relative to
+    // the panel, not to the others, so a collision only appears for particular data: the PWR peak
+    // badge hit the "PWR" header only when the 24h peak fell in the left third of the day. This
+    // renders all thirteen panels at both sizes with the sample figures, with deliberately wide
+    // figures, and PWR in every forecast state crossed with eleven peak positions, and fails on
+    // any overlap between two different blocks or any block that leaves the panel.
+    private static void RunTextCollisionSelfTest()
+    {
+        // Negative control: the retired peak-badge geometry (a "▲ 30.4 W" label at the left edge of
+        // the chart's top row) must be reported against the header it used to cover.
+        List<string> control = new List<string>();
+        using (Bitmap scratch = new Bitmap(522, 120))
+        using (Graphics g = Graphics.FromImage(scratch))
+        using (Font label = new Font("Segoe UI", 18.0f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (Font badge = new Font("Segoe UI", 10.5f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (MetricTileExpandForm probePanel = new MetricTileExpandForm(WidgetSettings.CreateDefaults()))
+        {
+            probePanel.textBlockProbe = new Dictionary<string, RectangleF>(StringComparer.Ordinal);
+            probePanel.ProbeText(g, "header", "PWR", label, new PointF(12.0f, 16.0f));
+            probePanel.ProbeText(g, "peak", "▲ 30.4 W", badge, new PointF(12.0f, 26.0f));
+            FindTextBlockCollisions(probePanel.textBlockProbe, scratch.Size, "control", control);
+        }
+
+        if (control.Count != 1)
+        {
+            throw new InvalidOperationException(
+                "The text-collision probe must flag the retired PWR peak-badge overlap; it reported " +
+                control.Count.ToString(CultureInfo.InvariantCulture) + " findings.");
+        }
+
+        List<string> failures = new List<string>();
+        WidgetSettings compact = WidgetSettings.CreateDefaults();
+        compact.Normalize();
+        WidgetSettings large = WidgetSettings.CreateDefaults();
+        large.MainWidgetTileLargeModeEnabled = true;
+        large.Normalize();
+        WidgetSettings[] sizes = new WidgetSettings[] { compact, large };
+        string[] sizeNames = new string[] { "compact", "large" };
+        int cases = 0;
+        for (int s = 0; s < sizes.Length; s++)
+        {
+            MetricTileFeed sample = MetricTileForm.CreateSampleFeedForSelfTest();
+            MetricTileFeed wide = BuildWideValueFeedForSelfTest();
+            for (int i = 0; i < MetricTileModel.AllOrder.Length; i++)
+            {
+                MetricTileId id = MetricTileModel.AllOrder[i];
+                CheckPanelTextBlocks(sizes[s], id, sample, sizeNames[s] + "/sample/" + id, failures);
+                CheckPanelTextBlocks(sizes[s], id, wide, sizeNames[s] + "/wide/" + id, failures);
+                cases += 2;
+            }
+
+            PowerStripSnapshot[] states = BuildPowerStatesForSelfTest();
+            for (int state = 0; state < states.Length; state++)
+            {
+                for (int peak = 0; peak <= 10; peak++)
+                {
+                    MetricTileFeed feed = MetricTileForm.CreateSampleFeedForSelfTest();
+                    feed.Power = states[state];
+                    feed.PowerDay = MetricTileForm.CreatePeakPowerDayForSelfTest(peak / 10.0);
+                    CheckPanelTextBlocks(sizes[s], MetricTileId.Power, feed,
+                        sizeNames[s] + "/power-state" + state.ToString(CultureInfo.InvariantCulture) +
+                        "/peak" + (peak * 10).ToString(CultureInfo.InvariantCulture) + "%", failures);
+                    cases++;
+                }
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            int shown = Math.Min(failures.Count, 30);
+            throw new InvalidOperationException(
+                "Expanded-panel text blocks collide in " + failures.Count.ToString(CultureInfo.InvariantCulture) +
+                " of " + cases.ToString(CultureInfo.InvariantCulture) + " renders (first " +
+                shown.ToString(CultureInfo.InvariantCulture) + "):" + Environment.NewLine +
+                string.Join(Environment.NewLine, failures.GetRange(0, shown).ToArray()));
+        }
+    }
+
+    private static void CheckPanelTextBlocks(
+        WidgetSettings settings,
+        MetricTileId id,
+        MetricTileFeed feed,
+        string caseName,
+        List<string> failures)
+    {
+        using (MetricTileExpandForm panel = new MetricTileExpandForm(settings))
+        {
+            panel.MaximumSize = new Size(4000, 4000);
+            panel.Size = panel.GetDesiredSize();
+            panel.PrepareForRenderSample(id, feed);
+            panel.textBlockProbe = new Dictionary<string, RectangleF>(StringComparer.Ordinal);
+            using (Bitmap bitmap = new Bitmap(panel.Width, panel.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+            using (Graphics graphics = Graphics.FromImage(bitmap))
+            {
+                panel.DrawPanel(graphics);
+            }
+
+            Dictionary<string, RectangleF> blocks = panel.textBlockProbe;
+            panel.textBlockProbe = null;
+            // A probe that records nothing would pass every case, so each chart panel must at least
+            // report the blocks it always draws in normal burn-in state.
+            string[] required = id == MetricTileId.Guard
+                ? new string[] { "guard0.label", "guard0.detail" }
+                : (MetricTileModel.IsAntigravityTile(id)
+                    ? new string[] { "title", "footer" }
+                    : new string[] { "header", "caption", "conclusion", "footer" });
+            for (int i = 0; i < required.Length; i++)
+            {
+                if (!blocks.ContainsKey(required[i]))
+                {
+                    failures.Add(caseName + ": probe recorded no '" + required[i] + "' block");
+                }
+            }
+
+            FindTextBlockCollisions(blocks, panel.Size, caseName, failures);
+        }
+    }
+
+    private static void FindTextBlockCollisions(
+        Dictionary<string, RectangleF> probe,
+        Size panelSize,
+        string caseName,
+        List<string> failures)
+    {
+        List<KeyValuePair<string, RectangleF>> blocks = new List<KeyValuePair<string, RectangleF>>(probe);
+        // Half a pixel of tolerance: anti-aliased ink boxes of glyphs that merely touch should not
+        // count, while any real overlap of strokes is several pixels deep.
+        RectangleF inside = new RectangleF(-0.5f, -0.5f, panelSize.Width + 1.0f, panelSize.Height + 1.0f);
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            if (!inside.Contains(blocks[i].Value))
+            {
+                failures.Add(caseName + ": '" + blocks[i].Key + "' " + FormatProbeBox(blocks[i].Value) +
+                    " leaves the " + panelSize.Width.ToString(CultureInfo.InvariantCulture) + "x" +
+                    panelSize.Height.ToString(CultureInfo.InvariantCulture) + " panel");
+            }
+
+            for (int j = i + 1; j < blocks.Count; j++)
+            {
+                RectangleF overlap = RectangleF.Intersect(blocks[i].Value, blocks[j].Value);
+                if (overlap.Width > 0.5f && overlap.Height > 0.5f)
+                {
+                    failures.Add(caseName + ": '" + blocks[i].Key + "' " + FormatProbeBox(blocks[i].Value) +
+                        " overlaps '" + blocks[j].Key + "' " + FormatProbeBox(blocks[j].Value));
+                }
+            }
+        }
+    }
+
+    private static string FormatProbeBox(RectangleF box)
+    {
+        return string.Format(CultureInfo.InvariantCulture, "[{0:0},{1:0} {2:0}x{3:0}]", box.X, box.Y, box.Width, box.Height);
+    }
+
+    // The widest figures each panel can plausibly show: saturated percentages, four-digit free space,
+    // a five-digit balance, gigabit rates and a long SSID.
+    private static MetricTileFeed BuildWideValueFeedForSelfTest()
+    {
+        MetricTileFeed feed = MetricTileForm.CreateSampleFeedForSelfTest();
+        PerfSnapshot s = feed.Snapshot;
+        s.CpuPercent = 100.0;
+        s.CpuCorePercents = new double[] { 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100 };
+        s.MemoryPercent = 100.0;
+        s.MemoryUsedGb = 127.6;
+        s.MemoryTotalGb = 128.0;
+        s.MemoryAvailableGb = 0.4;
+        s.MemoryCommitPercent = 100.0;
+        s.MemoryCommitLimitGb = 140.0;
+        s.MemoryPageOutMegabytesPerSecond = 512.0;
+        s.MemoryPressureLevel = MemoryPressureLevel.Critical;
+        s.DiskPercent = 100.0;
+        s.DiskUsedGb = 1907.0;
+        s.DiskTotalGb = 3815.0;
+        s.DiskWriteBytesPerSecond = 3.5 * 1000.0 * 1000.0 * 1000.0;
+        s.DiskReadBytesPerSecond = 3.1 * 1000.0 * 1000.0 * 1000.0;
+        s.NetworkReceivedBytesPerSecond = 118.0 * 1000.0 * 1000.0;
+        s.NetworkSentBytesPerSecond = 112.0 * 1000.0 * 1000.0;
+        s.NetworkRssiDbm = -100;
+        s.NetworkName = "Office-Guest-Network-5G";
+        s.GpuPercent = 100.0;
+        s.GpuMemoryPercent = 100.0;
+        s.GpuMemoryUsedGb = 47.6;
+        s.NpuPercent = 100.0;
+        feed.Power.BatteryPercent = 100;
+        feed.Power.Watts = 65.3;
+        feed.Power.RuntimeSeconds = 23 * 3600 + 59 * 60;
+        feed.DeepSeekBalance.Balance = 12345.67;
+        feed.DeepSeekBalance.ReferenceBalance = 20000.0;
+        feed.DeepSeekBalance.Currency = "USD";
+        feed.DeepSeekBalance.Last24HourUsage = 1234.56;
+        feed.DeepSeekBalance.RunwayHours = 999.0;
+        feed.CodexRadar.WeeklyPercent = 100;
+        feed.CodexRadar.FiveHourPercent = 100;
+        feed.ClaudeRadar.WeeklyPercent = 100;
+        feed.ClaudeRadar.FiveHourPercent = 100;
+        return feed;
+    }
+
+    // One snapshot per ResolvePowerForecast branch; each words its caption and conclusion
+    // differently, which is what moves the right-hand text around.
+    private static PowerStripSnapshot[] BuildPowerStatesForSelfTest()
+    {
+        return new PowerStripSnapshot[]
+        {
+            new PowerStripSnapshot(),
+            new PowerStripSnapshot { PowerKnown = true, BatteryPercentKnown = true, BatteryPercent = 79, WattsKnown = true, Watts = 12.4, RuntimeSecondsKnown = true, RuntimeSeconds = 3 * 3600 + 42 * 60 },
+            new PowerStripSnapshot { PowerKnown = true, BatteryPercentKnown = true, BatteryPercent = 27, WattsKnown = true, Watts = 31.8, Charging = true, PluggedIn = true },
+            new PowerStripSnapshot { PowerKnown = true, BatteryPercentKnown = true, BatteryPercent = 70, WattsKnown = true, Watts = 31.8, Charging = true, PluggedIn = true, BatteryCarePauseActive = true },
+            new PowerStripSnapshot { PowerKnown = true, BatteryPercentKnown = true, BatteryPercent = 80, WattsKnown = true, Watts = 0.0, PluggedIn = true },
+            new PowerStripSnapshot { PowerKnown = true, BatteryPercentKnown = true, BatteryPercent = 79, WattsKnown = true, Watts = 0.0, PluggedIn = true, PowerModeText = "最佳性能" },
+            new PowerStripSnapshot { PowerKnown = true, BatteryPercentKnown = true, BatteryPercent = 55 }
+        };
     }
 
     // Geometry-only half of ShowForTile, so the self test can assert placement without creating a

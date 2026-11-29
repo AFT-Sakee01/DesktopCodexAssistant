@@ -121,6 +121,54 @@ internal sealed partial class MetricTileForm
         // Plugged in below the ceiling but not taking charge.
         feed.Power.Charging = false;
         RenderExpandedSample(outputDir, settings, feed, MetricTileId.Power, false, "tileexpand-power-idle-ac.png");
+
+        // The 24h watts peak can sit anywhere on the curve. In real use it landed on the far left,
+        // under the floating "PWR" header, and its badge was painted straight over the label; the
+        // other two positions put it under the headline value and under the right-hand conclusion.
+        feed.Power.BatteryPercent = 79;
+        feed.Power.Watts = 0.0;
+        RenderPowerPeakSample(outputDir, settings, feed, 0.03, "tileexpand-power-peak-left.png");
+        RenderPowerPeakSample(outputDir, settings, feed, 0.22, "tileexpand-power-peak-header.png");
+        RenderPowerPeakSample(outputDir, settings, feed, 0.97, "tileexpand-power-peak-right.png");
+        WidgetSettings largePeak = settings.Clone();
+        largePeak.MainWidgetTileLargeModeEnabled = true;
+        largePeak.Normalize();
+        RenderPowerPeakSample(outputDir, largePeak, feed, 0.03, "tileexpand-power-peak-left-large.png");
+    }
+
+    private static void RenderPowerPeakSample(
+        string outputDir,
+        WidgetSettings settings,
+        MetricTileFeed feed,
+        double peakRatio,
+        string fileName)
+    {
+        feed.PowerDay = CreatePeakPowerDayForSelfTest(peakRatio);
+        RenderExpandedSample(outputDir, settings, feed, MetricTileId.Power, false, fileName);
+    }
+
+    // The same fixed figures the PNG harness draws, shared with the expanded-panel text-collision
+    // self-test so the test and the reviewed images describe one picture.
+    internal static MetricTileFeed CreateSampleFeedForSelfTest()
+    {
+        return BuildSampleFeed();
+    }
+
+    // Mostly idle watts with one isolated spike at peakRatio along the 24h window, and a flat battery
+    // line near the current percent: the shape of a plugged-in laptop that briefly worked hard.
+    internal static SystemDayBoardSnapshot CreatePeakPowerDayForSelfTest(double peakRatio)
+    {
+        SystemDayBoardSnapshot day = BuildSamplePowerDay();
+        int count = day.Points.Count;
+        int peakIndex = Math.Max(0, Math.Min(count - 1, (int)Math.Round(peakRatio * (count - 1))));
+        for (int i = 0; i < count; i++)
+        {
+            SystemDayBoardPoint point = day.Points[i];
+            point.BatteryPercent = 79 + (i % 7 == 0 ? 1 : 0);
+            point.Watts = i == peakIndex ? 30.4 : (Math.Abs(i - peakIndex) == 1 ? 14.0 : 1.5 + (i % 5) * 0.4);
+        }
+
+        return day;
     }
 
     private static void RenderColumn(
