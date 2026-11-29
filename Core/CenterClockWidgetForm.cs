@@ -42,9 +42,9 @@ internal sealed partial class CenterClockWidgetForm : LayeredWidgetFormBase
     private Func<DateTime> nowProvider;
     private bool hostHidden;
     private bool displaySuspended;
-    // True while the clock has been lifted into the topmost band because the shell raised the
+    // Non-zero while the clock sits directly above a desktop shell window that the shell raised
     // desktop over it ("show desktop"). Desktop-layer mode only; always false in always-on-top mode.
-    private bool raisedForShownDesktop;
+    private IntPtr raisedShellHandle;
     private DateTime shownTime = DateTime.MinValue;
     private string lastRenderSignature = string.Empty;
     private bool timeChangedSubscribed;
@@ -153,7 +153,7 @@ internal sealed partial class CenterClockWidgetForm : LayeredWidgetFormBase
         ApplyLayerScaleFromSettings(this.CurrentSettings);
         if (this.CurrentSettings.CenterClockAlwaysOnTop)
         {
-            this.raisedForShownDesktop = false;
+            this.raisedShellHandle = IntPtr.Zero;
         }
 
         this.lastRenderSignature = string.Empty;
@@ -218,13 +218,14 @@ internal sealed partial class CenterClockWidgetForm : LayeredWidgetFormBase
     // 桌面层的 Z 序维护。
     // 原因：桌面层时钟平时待在 Z 序最底部，被应用窗口自然遮住；但"显示桌面"（Win+D）会把桌面
     // 外壳窗口抬到所有非置顶窗口之上，时钟恰好在用户想看桌面时被盖住。
-    // 边界：只在桌面层模式下生效。抬升必须同时满足三条：前台窗口是桌面外壳；它压在本窗口之上
-    // （或本窗口已处于抬升态）；外壳之上没有任何与时钟矩形相交的可见应用窗口。第三条是关键：
-    // 时钟沉底后本来就在外壳之下，"外壳在我上面"对普通地点一下桌面同样成立，只凭前两条会把
-    // 时钟抬到仍然开着的非最大化窗口之上（2.0.1.23 的缺陷）。每次前台事件都重新求值，不保留
-    // "上次是抬升态所以继续抬升"的结论。前台换成任何其他窗口就放回最底部。
-    // 约束：完全由宿主已在接收的前台事件驱动——不新增钩子、不轮询；只在前台切到桌面外壳的那一刻
-    // 沿 Z 序读一遍窗口属性。前台事件丢失的最坏结果是时钟停留在错误的层一次，下一个前台事件即纠正。
+    // 边界：只在桌面层模式下生效。前台窗口是桌面外壳、且它压在本窗口之上时，把时钟挪到"紧贴
+    // 这扇外壳窗口之上"的位置——仍在非置顶带，仍是桌面之上最低的一层；前台换成任何其他窗口
+    // 就放回最底部。
+    // 不得抬进置顶带（2.0.1.22–2.0.1.26 的做法）：显示桌面时并非所有窗口都消失，没有属主的
+    // 工具窗口、桌面小部件等会留在外壳之上，置顶的时钟会直接画在它们上面；一旦错过放回的那次
+    // 前台事件，还会一直压着之后打开的窗口。紧贴外壳则两种情况都不可能盖住任何东西。
+    // 约束：完全由宿主已在接收的前台事件驱动——不新增钩子、不轮询、不枚举其他进程的窗口。
+    // 前台事件丢失的最坏结果是时钟多留在外壳之上一次，此时它仍低于所有应用窗口。
     internal void NotifyForegroundChanged(IntPtr foregroundHandle)
     {
         if (this.IsDisposed ||
@@ -236,34 +237,27 @@ internal sealed partial class CenterClockWidgetForm : LayeredWidgetFormBase
             return;
         }
 
-        bool shell = NativeMethods.IsDesktopShellWindow(foregroundHandle);
-        bool raise = ShouldRaiseForShownDesktop(
-            shell,
-            this.raisedForShownDesktop,
-            shell && !this.raisedForShownDesktop &&
-                NativeMethods.IsRaisedDesktopShellWindowAbove(foregroundHandle, this.Handle),
-            shell && NativeMethods.HasApplicationWindowAboveShell(foregroundHandle, this.Bounds));
-        if (raise == this.raisedForShownDesktop)
+        if (!NativeMethods.IsDesktopShellWindow(foregroundHandle))
         {
+            if (this.raisedShellHandle != IntPtr.Zero)
+            {
+                this.raisedShellHandle = IntPtr.Zero;
+                Program.LogInfo("Centre clock returned to the bottom of the desktop layer.");
+                ApplyLayer();
+            }
+
             return;
         }
 
-        this.raisedForShownDesktop = raise;
-        // Rare (a handful per day) and the only record of why the clock changed band.
-        Program.LogInfo("Centre clock layer changed. RaisedForShownDesktop=" + raise.ToString());
-        ApplyLayer();
-    }
-
-    // Pure decision so the rule is testable without real windows.
-    internal static bool ShouldRaiseForShownDesktop(
-        bool foregroundIsShell,
-        bool alreadyRaised,
-        bool shellAboveClock,
-        bool applicationWindowOverClock)
-    {
-        return foregroundIsShell &&
-            (alreadyRaised || shellAboveClock) &&
-            !applicationWindowOverClock;
+        // Re-checked on every shell foreground event rather than remembered: the shell can be
+        // raised a second time while the clock is still sitting above its previous position.
+        if (NativeMethods.IsRaisedDesktopShellWindowAbove(foregroundHandle, this.Handle))
+        {
+            this.raisedShellHandle = foregroundHandle;
+            // Rare (once per "show desktop") and the only record of why the clock moved.
+            Program.LogInfo("Centre clock placed directly above the raised desktop shell.");
+            ApplyLayer();
+        }
     }
 
     private bool ShouldBeVisible()
@@ -305,7 +299,7 @@ internal sealed partial class CenterClockWidgetForm : LayeredWidgetFormBase
     {
         this.clockTimer.Stop();
         this.lastRenderSignature = string.Empty;
-        this.raisedForShownDesktop = false;
+        this.raisedShellHandle = IntPtr.Zero;
         if (this.Visible)
         {
             Hide();
@@ -402,15 +396,15 @@ internal sealed partial class CenterClockWidgetForm : LayeredWidgetFormBase
         {
             insertAfter = GetLayeredWidgetInsertAfter(true, this.CurrentSettings.CodexPetZOrderProtectionEnabled);
         }
-        else if (this.raisedForShownDesktop)
+        else if (this.raisedShellHandle != IntPtr.Zero)
         {
-            insertAfter = NativeMethods.HWND_TOPMOST;
+            insertAfter = NativeMethods.GetInsertAfterDirectlyAbove(this.raisedShellHandle);
         }
         else
         {
             // HWND_BOTTOM also clears WS_EX_TOPMOST, so one call both leaves the topmost band
-            // (after always-on-top was switched off, or after "show desktop" ended) and parks the
-            // window directly above the desktop.
+            // (after always-on-top was switched off) and parks the window directly above the
+            // desktop.
             insertAfter = NativeMethods.HWND_BOTTOM;
         }
 

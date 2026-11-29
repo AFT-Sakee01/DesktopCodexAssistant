@@ -5229,73 +5229,37 @@ internal static class NativeMethods
         return false;
     }
 
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out int value, int size);
+    // 返回让窗口落在 targetHandle 正上方（Z 序相邻）所需的 SetWindowPos insert-after 句柄。
+    // 原因：桌面层表面在"显示桌面"时要重新露出来，但只能比被抬起的桌面外壳高一层，不能越过
+    // 仍留在外壳之上的其他窗口，更不能进置顶带。
+    // 边界：target 上方紧邻的是置顶窗口（或没有窗口）时，target 就是非置顶带里最高的窗口，
+    // 此时用 HWND_TOP（非置顶带顶部）——把一个置顶窗口当 insert-after 可能让调用方也变成置顶。
+    // 约束：只读 Z 序，不改任何窗口；target 无效时退回 HWND_BOTTOM，宁可不露出也不抬高。
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hWnd);
 
-    private const int DWMWA_CLOAKED = 14;
-
-    // 判断：在 Z 序上位于 shellHandle 之上的窗口里，有没有一扇真实可见、且与 bounds 相交的非置顶窗口。
-    // 原因：桌面层表面沉到 HWND_BOTTOM 后实际位于桌面外壳之下，所以"外壳在我上面"对普通地点一下
-    // 桌面同样成立，不能单独作为"显示桌面"的证据。真正区分两者的是外壳之上是否还有应用窗口：
-    // "显示桌面"把外壳抬到所有非置顶窗口之上（或把它们隐藏），普通点击则让它们原样留在外壳上方。
-    // 边界：只沿 Z 序读取窗口属性（可见、最小化、DWM 隐藏、置顶、矩形），不打开进程、不取标题。
-    // 跳过本进程窗口与置顶窗口（后者本来就在抬升后的表面之上或与之无关）。
-    // 约束：仅在前台窗口切到桌面外壳时调用一次，不得放进定时器或轮询。读取失败按"有窗口"处理，
-    // 因为误判为被遮挡只是少抬一次，误判为空桌面则会盖住用户正在看的窗口。
-    public static bool HasApplicationWindowAboveShell(IntPtr shellHandle, Rectangle bounds)
+    // Z-order neighbour check for self-tests: true when `upper` is the window immediately above `lower`.
+    public static bool IsDirectlyAbove(IntPtr upper, IntPtr lower)
     {
-        if (shellHandle == IntPtr.Zero)
+        const uint GwHwndPrev = 3;
+        return upper != IntPtr.Zero && lower != IntPtr.Zero && GetWindow(lower, GwHwndPrev) == upper;
+    }
+
+    public static IntPtr GetInsertAfterDirectlyAbove(IntPtr targetHandle)
+    {
+        if (targetHandle == IntPtr.Zero || !IsWindow(targetHandle))
         {
-            return true;
+            return HWND_BOTTOM;
         }
 
-        try
+        const uint GwHwndPrev = 3;
+        IntPtr previous = GetWindow(targetHandle, GwHwndPrev);
+        if (previous == IntPtr.Zero || IsTopMostWindow(previous))
         {
-            const uint GwHwndPrev = 3;
-            IntPtr current = shellHandle;
-            for (int i = 0; i < 4096; i++)
-            {
-                current = GetWindow(current, GwHwndPrev);
-                if (current == IntPtr.Zero)
-                {
-                    return false;
-                }
-
-                if (!IsWindowVisible(current) || IsIconic(current) || IsCurrentProcessWindow(current))
-                {
-                    continue;
-                }
-
-                if ((GetWindowLong(current, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0)
-                {
-                    continue;
-                }
-
-                int cloaked;
-                if (DwmGetWindowAttribute(current, DWMWA_CLOAKED, out cloaked, sizeof(int)) == 0 && cloaked != 0)
-                {
-                    continue;
-                }
-
-                RECT rect;
-                if (!GetWindowRect(current, out rect))
-                {
-                    continue;
-                }
-
-                Rectangle window = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
-                if (window.Width > 0 && window.Height > 0 && window.IntersectsWith(bounds))
-                {
-                    return true;
-                }
-            }
-
-            return true;
+            return HWND_TOP;
         }
-        catch
-        {
-            return true;
-        }
+
+        return previous;
     }
 
     public static bool IsDesktopShellWindow(IntPtr handle)

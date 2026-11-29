@@ -628,8 +628,9 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
 
         if (batch.HasForegroundEvent)
         {
-            // Before the topmost restack below, so a clock lifted for "show desktop" is already
-            // in the topmost band when this process's topmost windows are re-ordered.
+            // The desktop-layer clock follows the shell: placed directly above a raised desktop,
+            // sent back to the bottom for any other foreground window. It never joins the
+            // topmost band, so the restack below does not touch it.
             NotifyCenterClockForegroundChanged(batch.ForegroundWindowHandle);
         }
 

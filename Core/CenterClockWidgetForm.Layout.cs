@@ -1027,26 +1027,6 @@ internal sealed partial class CenterClockWidgetForm
 
     private static void VerifyPresenceAndLayer()
     {
-        // The show-desktop lift: (foreground is shell, already raised, shell above clock, app over clock).
-        AssertSelfTest(
-            ShouldRaiseForShownDesktop(true, false, true, false),
-            "a raised desktop with nothing over the clock must lift it");
-        AssertSelfTest(
-            !ShouldRaiseForShownDesktop(true, false, true, true),
-            "clicking the desktop while an application window still covers the clock must not lift it");
-        AssertSelfTest(
-            !ShouldRaiseForShownDesktop(true, true, false, true),
-            "a lifted clock must drop as soon as an application window covers it again");
-        AssertSelfTest(
-            ShouldRaiseForShownDesktop(true, true, false, false),
-            "a lifted clock stays lifted while the bare desktop is still foreground");
-        AssertSelfTest(
-            !ShouldRaiseForShownDesktop(false, true, true, false),
-            "any non-shell foreground window sends the clock back to the desktop layer");
-        AssertSelfTest(
-            !ShouldRaiseForShownDesktop(true, false, false, false),
-            "a clock already above the desktop needs no lift");
-
         WidgetSettings settings = WidgetSettings.CreateDefaults();
         settings.Normalize();
         using (CenterClockWidgetForm form = new CenterClockWidgetForm(settings))
@@ -1104,6 +1084,43 @@ internal sealed partial class CenterClockWidgetForm
             // A foreground window that is not the desktop shell never lifts the clock.
             form.NotifyForegroundChanged(form.Handle);
             AssertSelfTest(!NativeMethods.IsWindowTopMost(form.Handle), "an ordinary foreground window must not lift the clock");
+
+            // The show-desktop placement, against a stand-in for the raised shell window: the
+            // clock must land immediately above it and stay out of the topmost band.
+            using (System.Windows.Forms.Form shellStandIn = new System.Windows.Forms.Form())
+            {
+                shellStandIn.ShowInTaskbar = false;
+                shellStandIn.FormBorderStyle = System.Windows.Forms.FormBorderStyle.None;
+                shellStandIn.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
+                shellStandIn.Bounds = new Rectangle(-32000, -32000, 64, 64);
+                // Shown through SetWindowPos so the stand-in never takes activation.
+                NativeMethods.SetWindowPos(
+                    shellStandIn.Handle,
+                    NativeMethods.HWND_TOP,
+                    -32000,
+                    -32000,
+                    64,
+                    64,
+                    NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
+                NativeMethods.SetWindowPos(
+                    form.Handle,
+                    NativeMethods.GetInsertAfterDirectlyAbove(shellStandIn.Handle),
+                    form.Left,
+                    form.Top,
+                    form.Width,
+                    form.Height,
+                    NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOOWNERZORDER);
+                AssertSelfTest(
+                    NativeMethods.IsDirectlyAbove(form.Handle, shellStandIn.Handle),
+                    "the show-desktop placement must put the clock immediately above the shell window");
+                AssertSelfTest(
+                    !NativeMethods.IsWindowTopMost(form.Handle),
+                    "the show-desktop placement must not put the clock in the topmost band");
+            }
+
+            AssertSelfTest(
+                NativeMethods.GetInsertAfterDirectlyAbove(IntPtr.Zero) == NativeMethods.HWND_BOTTOM,
+                "an invalid shell handle must fall back to the bottom, never upwards");
 
             WidgetSettings minutesOnly = settings.Clone();
             minutesOnly.CenterClockShowSeconds = false;
