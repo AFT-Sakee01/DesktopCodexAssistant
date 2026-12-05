@@ -114,7 +114,7 @@ internal sealed partial class CodexRadarForm
                 radar);
             if (radar != null)
             {
-                board.SourceStale = radar.ModelIqKnown && !radar.ModelIqRefreshSucceeded;
+                board.SourceStale = (radar.ModelIqKnown || HasCodexRadarReviewedRoster(radar)) && !radar.ModelIqRefreshSucceeded;
                 board.RoundTotals = radar.ModelIqBenchmark == CodexRadarFourTaskProtocol;
                 board.SourceStatus = board.SourceStale ? "缓存数据" : string.Empty;
                 board.UpdatedKnown = radar.ModelIqSourceUpdatedAtKnown || radar.CheckedAtKnown;
@@ -129,6 +129,11 @@ internal sealed partial class CodexRadarForm
                     {
                         board.SelectedModelLabel = models[i].Label ?? board.SelectedModelLabel;
                     }
+                }
+
+                if (HasCodexRadarReviewedRoster(radar) && !radar.ModelIqKnown)
+                {
+                    board.SelectedModelLabel += " · 本轮未测";
                 }
 
                 List<CodexModelHistoryPoint> history = NormalizeCodexModelHistory(radar.ModelIqHistory);

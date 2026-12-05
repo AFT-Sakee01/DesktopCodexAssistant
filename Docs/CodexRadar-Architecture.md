@@ -1,6 +1,6 @@
 # Codex / Claude Radar 数据所有者架构
 
-适用版本：2.0.1.21
+适用版本：2.0.1.30
 
 本文说明 `CodexRadarForm` 作为永久 headless owner 时的 Codex 公共 Radar、Codex/Claude 官方额度、服务健康、任务状态和只读投影。
 
@@ -110,7 +110,9 @@ family 选择只影响 provider 调度优先级和相关服务语义，不决定
 
 来源时间采用 `author_test_interval.completed_at`，抓取时间只表示 transport；内容签名含协议、`ModelIqRoundId` 及来源时间，RoundId 随克隆、Copy 和磁盘缓存传递。相同协议号也可能改变题目、评分规则和执行环境；官网趋势另按 compatibility_key 分组，而摘要没有该比较证据。因此客户端保守地只合并同一 round_id 的历史，不跨轮串接；旧缓存缺少 RoundId 时保留最后分数和模型名单但不发布其不明来源趋势。缓存读回不补半日伪样本。新 IQ 请求失败时保留已缓存的四项基准成绩，并保留失败/缓存标记，不能用旧 `current.json` IQ 覆盖。`current.json` schema 2 继续负责窗口、RSS 和无新基准缓存时的兼容回退。旧 schema-3 / legacy comprehensive 解析仅留作兼容与诊断；正常 IQ 刷新不再请求独立 `radar-insights`。四项测试名单与首页可见模型都不是完整可用性目录，只补已见项，不推进其它模型的缺失计数。
 
-首页 HTML 只补结构化数据缺少的窗口、可见模型、带“真实发布时间”的“已确认重置”和成对判断。当前 STATUS 使用 `quota-reset-status`、`qr-track` / `data-qr-track` 的 `hard_reset` 与 `banked_reset`，并从 `qr-updated` 的 `time[datetime]` 读取共享更新时间；同时兼容旧 `reset-judgement` / `data-reset-track`。两轨与来源时间完整才原子发布，最多保留 7 天；TTL 只能按上游更新时间，不能由 IQ 抓取或 SavedUtc 续期。Banked 2/2 表示卡发放，不构成硬重置事件、额度恢复证据或新的保护窗口。硬重置事件仍须既有带标签的完成确认或 RSS 证据；确认帖时间不是每个账户实际到账时刻。区块缺失或过期时显示官网暂无判断。数据来源与单位的回归由 `RunCodexRadarCurrentContractSelfTest()`（`--test-layout`）守护。
+选中档位未参测不影响整轮成绩及模型目录发布：Codex IQ 标注“本轮未测”，不使用旧选档分数、其他模型成绩或趋势替代。磁盘缓存仍保存整轮散点、RoundId 与来源时间，仅将选中档位的 `DataDate` / `PassRate` 留空；这种缓存读回只提供散点，不还原为零分或推测选中档位的趋势。后续刷新失败时，上一张有效榜仍以缓存状态展示。
+
+首页 HTML 只补结构化数据缺少的窗口、可见模型、带“真实发布时间”的“已确认重置”和成对判断。当前 STATUS 使用 `quota-reset-status`、`qr-track` / `data-qr-track` 的 `hard_reset` 与 `banked_reset`，并从 `qr-updated` 的 `time[datetime]` 读取共享更新时间；同时兼容旧 `reset-judgement` / `data-reset-track`。给定结构化确认优先；发卡进行中且确认留空时，读可见的 `qr-track-detail`，用短状态“到账待核”，有逐账户到账未知的末句时保留其完整表述；不借用栏目名或折叠证据。两轨与来源时间完整才原子发布，最多保留 7 天；TTL 只能按上游更新时间，不能由 IQ 抓取或 SavedUtc 续期。发卡不构成硬重置事件、额度恢复证据或新的保护窗口。硬重置事件仍须既有带标签的完成确认或 RSS 证据；确认帖时间不是每个账户实际到账时刻。区块缺失或过期时显示官网暂无判断。数据来源与单位的回归由 `RunCodexRadarCurrentContractSelfTest()`（`--test-layout`）守护。
 
 首页嵌入任务画廊后可能超过通用 HTML 的 2 MiB 上限，因此仅 Radar 的生产 HTML 与诊断请求采用 `CodexRadarHtmlMaxBytes = 4 * 1024 * 1024`；仍使用 `BoundedHttpTextReader` 的严格 UTF-8、总时限、禁止重定向与超限拒绝。其他 HTML reader 的 2 MiB 和公共 JSON 的 1 MiB 限制不变。
 

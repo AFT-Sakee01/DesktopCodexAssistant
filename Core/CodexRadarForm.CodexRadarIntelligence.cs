@@ -322,7 +322,10 @@ internal sealed partial class CodexRadarForm
         if (nodes.Count == 0) return false;
         Dictionary<string, object> modelIq = BuildCodexRadarIntelligenceModelIqRoot(nodes);
         CodexRadarSnapshot candidate = CodexRadarSnapshot.CreateDefault();
-        if (!TryApplyCodexModelIqStatus(SelectCodexModelIqRoot(modelIq, modelKey), candidate)) return false;
+        Dictionary<string, object> selected = SelectCodexModelIqRoot(modelIq, modelKey);
+        // A reviewed round is a tested subset, not an availability manifest. Publish the
+        // whole roster even when the selected effort did not run; never borrow another score.
+        if (selected != null && !TryApplyCodexModelIqStatus(selected, candidate)) return false;
         candidate.ModelIqBenchmark = CodexRadarFourTaskProtocol;
         candidate.ModelIqRoundId = roundId;
         candidate.ModelIqPassedKnown = false;
@@ -616,6 +619,29 @@ internal sealed partial class CodexRadarForm
         if (failedRefresh.ModelIqBenchmark != CodexRadarFourTaskProtocol || failedRefresh.ModelIqRoundId != "test" || failedRefresh.ModelIqRefreshSucceeded)
             throw new InvalidOperationException("Codex Radar failed refresh lost last-good round or hid stale state.");
 
+        string laterMetrics = metrics.Replace("gpt-6-astra", "gpt-6.2-astra")
+            .Replace("gpt-6.1-terra", "gpt-6.2-sol").Replace("\"test\"", "\"later-round\"");
+        CodexRadarSnapshot untested;
+        if (!TryParseCodexRadarIntelligenceStatus(laterMetrics, string.Empty, "gpt_56_sol_medium", false, out untested, out update) ||
+            !HasCodexRadarReviewedRoster(untested) || !untested.ModelIqRefreshSucceeded ||
+            untested.ModelIqKnown || untested.ModelIqHistory.Count != 0 || untested.CodexIqModels.Count != 2 ||
+            untested.CodexIqModels[0].Key != "gpt_62_astra_medium" ||
+            untested.CodexIqModels[1].Key != "gpt_62_sol_max" ||
+            untested.CodexIqModels[0].Current || untested.CodexIqModels[1].Current)
+            throw new InvalidOperationException("Codex Radar discarded a valid round when the selected effort was untested.");
+        CodexRadarSnapshot overlaid = snapshot.Clone();
+        CopyCodexModelIqSnapshot(overlaid, untested);
+        PreserveCodexModelIqSnapshot(overlaid, snapshot);
+        if (overlaid.ModelIqKnown || overlaid.ModelIqSourceUpdatedAtLocal != untested.ModelIqSourceUpdatedAtLocal ||
+            overlaid.ModelIqRoundId != "later-round" || overlaid.ModelIqHistory.Count != 0 ||
+            GetCodexRadarSnapshotHealth(overlaid) != ServiceHealthState.Normal)
+            throw new InvalidOperationException("A prior selected score overwrote the fresh reviewed roster.");
+        CodexRadarSnapshot fallback = snapshot.Clone();
+        fallback.ModelIqRefreshSucceeded = false;
+        PreserveCodexModelIqSnapshot(fallback, untested);
+        if (fallback.ModelIqKnown || fallback.ModelIqRefreshSucceeded || fallback.ModelIqRoundId != "later-round")
+            throw new InvalidOperationException("A failed refresh lost the cached untested roster.");
+
         string[] rejected = { metrics.Replace("weighted-150-v2", "weighted-150-v3"),
             metrics.Replace("136.5", "151"), metrics.Replace("gpt-6.1-terra", "gpt-6-astra").Replace("\"max\"", "\"medium\""),
             metrics.Replace("completed_at", "not_completed_at"),
@@ -657,7 +683,17 @@ internal sealed partial class CodexRadarForm
             throw new InvalidOperationException("Codex Radar dated confirmations fell back to column labels or invented a reset event.");
         if (TryParseCodexRadarHtmlFallbackStatus(confirmedHtml.Replace("qr-confirmation", "unrecognized"), out snapshot))
             throw new InvalidOperationException("Codex Radar accepted structured tracks without confirmations.");
-        Console.WriteLine("Codex Radar current public contracts: PASS four-task units, round boundary, paired reset tracks and confirmations");
+        string pendingHtml = confirmedHtml.Replace("banked_reset\" data-qr-state=\"completed", "banked_reset\" data-qr-state=\"in_progress")
+            .Replace("<strong>已发卡</strong>", "<strong>补偿重置卡到账待核</strong>")
+            .Replace("2026-11-13 官方宣布启动，站长确认已发卡。</p>",
+                "</p><p class=\"qr-track-detail\">官方宣布补发。各账号实际到账时分仍未知。</p>" +
+                "<details><p class=\"qr-track-detail\">不使用折叠证据作为说明。</p></details>");
+        if (!TryParseCodexRadarHtmlFallbackStatus(pendingHtml, out snapshot) || !snapshot.ResetRadarKnown ||
+            snapshot.ResetEventKnown || snapshot.ResetCardStatus != "到账待核" ||
+            snapshot.ResetCardDescription != "各账号实际到账时分仍未知。" ||
+            TryParseCodexRadarHtmlFallbackStatus(pendingHtml.Replace("官方宣布补发。各账号实际到账时分仍未知。", string.Empty), out snapshot))
+            throw new InvalidOperationException("Codex Radar treated a pending card as confirmed or used a caption/evidence as its description.");
+        Console.WriteLine("Codex Radar current public contracts: PASS reviewed roster without selected score, round boundary, paired reset tracks and pending card detail");
     }
 
     private static void RunCodexRadarIntelligenceAdapterSelfTest()

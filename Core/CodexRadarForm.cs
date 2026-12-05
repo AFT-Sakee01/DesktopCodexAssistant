@@ -4558,7 +4558,8 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
     {
         bool keepRoundCache = target != null && source != null &&
             !target.ModelIqRefreshSucceeded && source.ModelIqBenchmark == CodexRadarFourTaskProtocol;
-        if (target == null || source == null || (target.ModelIqKnown && !keepRoundCache) || !source.ModelIqKnown)
+        if (target == null || source == null || (HasCodexRadarReviewedRoster(target) && target.ModelIqRefreshSucceeded) ||
+            (target.ModelIqKnown && !keepRoundCache) || (!source.ModelIqKnown && !HasCodexRadarReviewedRoster(source)))
         {
             return;
         }
@@ -4638,7 +4639,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
 
     private static void CopyCodexModelIqSnapshot(CodexRadarSnapshot target, CodexRadarSnapshot source)
     {
-        if (target == null || source == null || !source.ModelIqKnown)
+        if (target == null || source == null || (!source.ModelIqKnown && !HasCodexRadarReviewedRoster(source)))
         {
             return;
         }
@@ -4681,6 +4682,13 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         target.ModelIqHistory = CloneCodexModelHistory(source.ModelIqHistory);
         target.CodexIqModels = CloneCodexIqBoardModels(source.CodexIqModels);
         target.ClockModelCandidates = CloneRadarClockModelCandidates(source.ClockModelCandidates);
+    }
+
+    private static bool HasCodexRadarReviewedRoster(CodexRadarSnapshot snapshot)
+    {
+        return snapshot != null && snapshot.ModelIqBenchmark == CodexRadarFourTaskProtocol &&
+            !string.IsNullOrEmpty(snapshot.ModelIqRoundId) && snapshot.ModelIqSourceUpdatedAtKnown &&
+            snapshot.CodexIqModels != null && snapshot.CodexIqModels.Count > 0;
     }
 
     private static void CopyCodexRadarWindowSnapshot(CodexRadarSnapshot target, CodexRadarSnapshot source)
@@ -5425,7 +5433,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             return ServiceHealthState.Unavailable;
         }
 
-        return snapshot.ModelIqKnown
+        return snapshot.ModelIqKnown || HasCodexRadarReviewedRoster(snapshot)
                 ? ServiceHealthState.Normal
                 : ServiceHealthState.Incomplete;
     }
@@ -6035,6 +6043,8 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             }
 
             string summary = NormalizeCodexRadarHtmlText(judgementMatch.Groups[1].Value);
+            string qrTrack = GetCodexRadarHtmlAttribute(cardAttributes, "data-qr-track");
+            string qrState = GetCodexRadarHtmlAttribute(cardAttributes, "data-qr-state");
             Match stateMatch = Regex.Match(
                 card,
                 "<em\\s+[^>]*class=\"[^\"]*\\b(?:reset-judgement-state|qr-state)\\b[^\"]*\"[^>]*>(.*?)</em>",
@@ -6056,26 +6066,46 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                 status = NormalizeCodexRadarHtmlText(stateMatch.Groups[1].Value);
                 description = summary;
             }
-            else if (confirmationMatch.Success &&
-                GetCodexRadarHtmlAttribute(cardAttributes, "data-qr-track").Length > 0)
+            else if (qrTrack.Length > 0)
             {
                 // The current site replaced the badge with a headline and a dated confirmation.
                 // Never fall back to the first paragraph here: it is just the column label.
                 // Confirmation remains display-only; a card announcement is not a Hard event.
                 status = summary;
-                description = NormalizeCodexRadarHtmlText(confirmationMatch.Groups[1].Value);
+                description = confirmationMatch.Success
+                    ? NormalizeCodexRadarHtmlText(confirmationMatch.Groups[1].Value)
+                    : string.Empty;
+                if (description.Length == 0 &&
+                    string.Equals(qrTrack, "banked_reset", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(qrState, "in_progress", StringComparison.OrdinalIgnoreCase))
+                {
+                    // An ongoing card rollout has a public detail but no dated confirmation.
+                    // Only use the visible track body, not the label or collapsed evidence.
+                    int evidenceStart = card.IndexOf("<details", StringComparison.OrdinalIgnoreCase);
+                    string body = evidenceStart < 0 ? card : card.Substring(0, evidenceStart);
+                    Match detail = Regex.Match(body,
+                        "<p\\s+[^>]*class=\"[^\"]*\\bqr-track-detail\\b[^\"]*\"[^>]*>(.*?)</p>",
+                        RegexOptions.IgnoreCase | RegexOptions.Singleline);
+                    if (detail.Success)
+                    {
+                        description = NormalizeCodexRadarHtmlText(detail.Groups[1].Value);
+                        status = "到账待核";
+                        // Prefer the site's full arrival caveat over the long announcement
+                        // recap in the existing single-line slot; do not clip mid-sentence.
+                        Match caveat = Regex.Match(description, "(?:^|[。！？]\\s*)(各账号[^。！？]+未知[。！？]?)$");
+                        if (caveat.Success) description = caveat.Groups[1].Value;
+                    }
+                }
+                if (description.Length == 0) continue;
+
                 if (string.Equals(track, "hard_reset", StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(GetCodexRadarHtmlAttribute(cardAttributes, "data-qr-state"), "completed", StringComparison.OrdinalIgnoreCase))
+                    string.Equals(qrState, "completed", StringComparison.OrdinalIgnoreCase))
                 {
                     // Keep the status badge compact; the full Day/title and dated confirmation
                     // belong to the fitted full-width description, not an ellipsized status slot.
                     status = "已完成";
                     description = summary + " · " + description;
                 }
-            }
-            else if (GetCodexRadarHtmlAttribute(cardAttributes, "data-qr-track").Length > 0)
-            {
-                continue; // An incomplete structured track cannot be reconstructed from its label.
             }
             else
             {
@@ -9223,14 +9253,23 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
 
                 DateTime dataDate;
                 int passRate;
+                CodexRadarSnapshot snapshot = CodexRadarSnapshot.CreateDefault();
+                ApplyCodexRadarCacheHardeningValues(values, prefix, snapshot);
+                snapshot.CodexIqModels = ParseCodexIqBoardModels(
+                    GetCacheValue(values, prefix + "IqBoardModels", string.Empty));
                 if (!TryReadCacheDate(values, prefix + "DataDate", out dataDate) ||
                     !TryReadCacheInt(values, prefix + "PassRate", out passRate))
                 {
+                    // No scalar fields means the selected effort was not tested. Old readers
+                    // reject this entry instead of showing a fabricated zero score.
+                    if (HasCodexRadarReviewedRoster(snapshot))
+                    {
+                        ExpireCodexRadarResetJudgementIfStale(snapshot, DateTime.Now);
+                        return snapshot;
+                    }
                     return null;
                 }
 
-                CodexRadarSnapshot snapshot = CodexRadarSnapshot.CreateDefault();
-                ApplyCodexRadarCacheHardeningValues(values, prefix, snapshot);
                 snapshot.ModelIqDataDateLocal = dataDate.Date;
                 snapshot.ModelIqDataDateKnown = true;
 
@@ -9341,8 +9380,6 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                     // last score/model list as stale data, but do not publish an unverified trend.
                     snapshot.ModelIqHistory.Clear();
                 }
-                snapshot.CodexIqModels = ParseCodexIqBoardModels(
-                    GetCacheValue(values, prefix + "IqBoardModels", string.Empty));
                 if (snapshot.ModelIqBenchmark != CodexRadarFourTaskProtocol)
                 {
                     // Only legacy batches use half-day buckets. A reviewed round already carries
@@ -9382,7 +9419,8 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             return;
         }
 
-        if (snapshot == null || !snapshot.ModelIqKnown || !snapshot.ModelIqDataDateKnown)
+        if (snapshot == null ||
+            ((!snapshot.ModelIqKnown || !snapshot.ModelIqDataDateKnown) && !HasCodexRadarReviewedRoster(snapshot)))
         {
             return;
         }
@@ -9404,8 +9442,10 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                     ? snapshot.ModelIqRefreshedAtLocal.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture)
                     : string.Empty;
                 WriteCodexRadarCacheHardeningValues(values, prefix, snapshot);
-                values[prefix + "DataDate"] = snapshot.ModelIqDataDateLocal.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                values[prefix + "DataLabel"] = snapshot.ModelIqDataLabelKnown
+                values[prefix + "DataDate"] = snapshot.ModelIqDataDateKnown
+                    ? snapshot.ModelIqDataDateLocal.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                    : string.Empty;
+                values[prefix + "DataLabel"] = !snapshot.ModelIqKnown ? string.Empty : snapshot.ModelIqDataLabelKnown
                     ? snapshot.ModelIqDataLabel
                     : FormatCodexModelIqDataLabel(
                         string.Empty,
@@ -9413,7 +9453,9 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                         snapshot.ModelIqDataWindowStartHourLocal,
                         snapshot.ModelIqDataWindowKnown);
                 values[prefix + "Status"] = snapshot.ModelIqStatus ?? "invalid";
-                values[prefix + "PassRate"] = snapshot.ModelIqPassRatePercent.ToString(CultureInfo.InvariantCulture);
+                values[prefix + "PassRate"] = snapshot.ModelIqKnown
+                    ? snapshot.ModelIqPassRatePercent.ToString(CultureInfo.InvariantCulture)
+                    : string.Empty;
                 values[prefix + "NormalLow"] = snapshot.ModelIqNormalLowScore.ToString(CultureInfo.InvariantCulture);
                 values[prefix + "NormalHigh"] = snapshot.ModelIqNormalHighScore.ToString(CultureInfo.InvariantCulture);
                 values[prefix + "DisplayMaxScore"] = (snapshot.ModelIqDisplayMaxScoreKnown
