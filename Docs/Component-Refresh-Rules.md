@@ -1,6 +1,6 @@
 # 组件刷新规则
 
-适用版本：2.0.1.20
+适用版本：2.0.1.31
 
 本文是全项目刷新间隔、timer 所有权、手动刷新、网络事件、单飞、冷却和暂停恢复策略的唯一事实源。
 
@@ -210,7 +210,8 @@ DNS 检测：
 
 | 项目 | 规则 |
 | --- | --- |
-| 动画 | 只在按压/悬停未收敛时启用，间隔为 16/33/100 ms。 |
+| 星盘召出 | 复用全局键盘钩子。D、C、A 全部按下后启动 2000 ms 计时，提前松键取消。 |
+| 动画 | 在星盘向外展开的 180 ms 内或按压/悬停未收敛时启用，间隔为 16/33/100 ms。 |
 | 全屏/显示挂起 | 停止动画与 FPS 展示 timer。 |
 | 反向隐藏 | 复用 Widget shared interaction tick，不新增常驻 timer。 |
 | 刷新 | 更新 MyASUS/系统按钮状态，并调用 `ForceRefreshAllModules()`。 |
@@ -292,7 +293,7 @@ DNS 检测：
 | 预览 | 变更后 75 ms debounce 应用，避免每个控件事件直接写运行时。 |
 | 保存/取消 | 保存写 `settings.ini`；取消或异常关闭回滚打开时 baseline。 |
 | 全局热键 | 只有 hidden `WidgetForm` 注册；设置变更先注销再按规范化签名注册。 |
-| 全局布局 | 恰好 22 项：Operation、8 个 left dock tabs、13 个 right tiles。board、Settings、hidden host、headless owners 和 hover expand 不进入清单。 |
+| 全局布局 | 最多 22 项：9 个 left dock tabs、13 个 right tiles。board、Settings、hidden host、headless owners 和 hover expand 不进入清单。 |
 | 显示器 | 保存 `Screen.DeviceName`；主显示/work-area 继续作为右 tile 基线。 |
 | Radar | 配置 Codex 数据 family/模型/源/周期、Codex 与 Claude 官方额度、DeepSeek DPAPI 凭据入口、服务与健康测试；不提供 Claude 社区模型/fallback 或 owner 可见几何。 |
 | Power compatibility | `PowerThermalIntegratedEnabled` UI 隐藏，只兼容旧设置。 |

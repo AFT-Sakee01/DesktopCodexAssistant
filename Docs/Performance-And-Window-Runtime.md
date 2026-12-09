@@ -1,6 +1,6 @@
 # 性能采样、可见表面与运行时架构
 
-适用版本：2.0.1.17
+适用版本：2.0.1.31
 
 本文说明性能采样、隐藏宿主、headless 数据所有者、左右边缘可见表面、分层渲染、可见性、显示恢复与布局编辑的现行边界。
 
@@ -11,8 +11,8 @@
 | 区域 | 数量 | 表面 |
 | --- | ---: | --- |
 | 右侧方块列 | 13 | CPU、MEM、DISK、NET、GPU、NPU、PWR、GUARD、Codex 额度、Claude 额度、DeepSeek 余额、Antigravity Gemini 额度、Antigravity GPT/CLD 额度；每项是独立 `MetricTileForm` |
-| 左侧停靠列 | 8 | Network、Workbench、GUARD、Codex IQ、重置与速蹬、系统日记、字幕、ERRORS 的 tab；每个 tab 控制对应 board |
-| 操作 | 1 | `OperationForm` |
+| 左侧停靠列 | 9 | Network、Workbench、GUARD、Codex IQ、重置与速蹬、系统日记、字幕、ERRORS、日历的 tab；每个 tab 控制对应 board |
+| 中央星盘 | 按需 | `OperationForm` |
 | 中央小组件 | 1 | `CenterClockWidgetForm`：主显示器正中的时钟，点击穿透，不参与边缘排列与布局编辑；版式、对时与层级见 `Fable5-CenterWidgets-Architecture.md` |
 | 设置 | 按需 | `Win11SettingsForm`，是任务栏和 Alt+Tab 中的普通设置窗口 |
 
@@ -168,9 +168,9 @@ Network 是 Dock-only；其采样、PathPing、固定 Ping、Clean IP 和 board 
 AI 额度行没有数值时亮起黄色隐藏按钮及“暂无读数，可隐藏”；已隐藏时说明“暂无读数 · 已隐藏”。Codex/Claude 依据 `QuotaKnown`，DeepSeek 依据 `Known`，Antigravity 各池任一额度窗口有数值即算有读数；零额度属于有效值，服务在线或只有重置时间不算读数。设置提示的调度见 [组件刷新规则](Component-Refresh-Rules.md)。
 
 
-`OperationForm` 是常驻可见表面，拥有 RadialDial、快速开关、刷新、设置入口和 GUARD 联动。动画 timer 只在按压或悬停状态尚未收敛时运行；静止交互复用 `WidgetForm` 的共享 tick。
+同时按住键盘 D、C、A 满两秒后，`GlobalWinDWatcher.DcaHeld` 通知 `WidgetForm`，由 `OperationForm.OpenRadialMenu()` 在目标显示器的正中央展开星盘。星盘复用现有设置树，每层按钮均匀分布在一条完整圆周上，绘制与命中共用几何。进入子菜单时保持圆心固定，深层菜单根据屏幕短边缩放。
 
-RadialDial 核心圆圈和经典 Start 按钮的双击统一进入 `WidgetForm.ToggleSideSurfacesFromOperationPanel()`：第一次真实隐藏八个左侧 tab/board、十一项右侧 tile 与 hover expand，第二次恢复；`OperationForm` 自身保留为恢复入口。RadialDial 圆心在隐藏态降低表面亮度作为状态反馈，但该状态不参与菜单布局、命中或点击路由，隐藏后单击圆心仍可弹出全部扩展按钮。隐藏通过各窗体的可见性 API 完成，因此隐藏表面不再参与命中、悬停展开或鼠标遮挡。右侧 tile 的可见性转换是对称的：进入隐藏态调用 `MetricTileForm.HideTile()`，退出隐藏态由 `MetricTileForm.SetHiddenForFullscreen(false)` 调用 `ShowTile()`，同步恢复 WinForms 可见性、hover timer、定位和 layered render。旧 `OperationLauncherTrioForm` 及其双击分支已移除。
+单击圆心关闭星盘，双击切换两侧窗格的可见性。闲置收起和末端按钮行为沿用已有设置。启动和显示恢复后，星盘等待下次召出。隐藏的 Operation 继续协调左侧看板与 GUARD。
 
 `Win11SettingsForm` 按需创建，`ShowInTaskbar=true`。设置预览经 75 ms debounce 应用；保存写 `settings.ini`，取消或异常关闭恢复打开时 baseline。设置窗口不是 layered edge surface，不参加 burn-in，也不进入 22 项全局布局清单。布局与位置页的“两侧边缘平衡”分组是常驻的统一间距模式（`UnifiedColumnSpacingEnabled` / `UnifiedColumnSpacingPercent`，**默认开启**，取代了原来一次性的“侦测并对齐”按钮；2.0.0.85 曾以 schema 107 把它按当时的默认关闭写进 settings.ini，schema 108 专门把那一代文件翻开，因为已落盘的 `False` 会盖过新默认值）。开启后两列先同取统一百分比，占用高度较小的一列把自己的百分比单向抬高，直到整列高度最接近较大的一列；随后两列共用同一条中线。但百分比只能取整数，一档在常见工作区上就是十几像素的整列高度，较矮的一列落不到和较高的一列刚好等高（自检实测这个下限是 7 像素），所以最后一步直接解算像素级空白：整列高度 = 各成员高度之和 + 摊开的空白，成员高度之和正是百分比为 0 时的整列高度，所需空白因此是精确算术而非搜索；结果写进 `WidgetSettings.UnifiedLeftDockWhitespaceOverride` / `UnifiedRightTileWhitespaceOverride` 两个 internal 字段（不持久化、不进设置界面、不参与全量往返自检，每次 `ApplyUnifiedColumnSpacing` 重算并在方法开头清零），两列上下端因此精确落在同一像素。较高的一列始终严格使用统一百分比。**另外，两列必须共用同一个防烧屏盐**：每条表面默认各有各的盐，按 7 分钟一个时隙从 -3..+3 的位移表取值，两列会各自上下漂、相对差最大 6 像素且不断变化，间距解算得再准也会被它抵消。统一模式下两列都走 `BurnInProtection.ResolveEdgeColumnSalt` 取到同一个盐（113），一起漂；模式关闭时各自保留原盐（83 / 61）。该模式下 `LeftDockButtonGapPixels` / `RightTileButtonGapPixels` / `LeftDockGroupOffsetY` / `RightTileGroupOffsetY` 变成派生值并被写回 settings.ini，设置界面里这四个编辑器置灰，统一间距滑块反过来只在模式开启时可用；开启模式会一并打开左右自动排列。解算入口是 `SideColumnBalance.ApplyUnifiedColumnSpacing()`，调用点是 `WidgetSettings.LoadFromPath`、`WidgetForm.ApplyRuntimeSettings`、`WidgetForm.SaveSettings` 和 `Win11SettingsForm.ReadSettings`——即「一份设置开始生效」的每一处。**不要把它挪进 `Normalize()`**：`CreateDefaults()` 和各处纯钳位场景也走 `Normalize()`，在那里改写会让「默认值」不再是默认值，也会让 schema 90 以来「迁移必须保留既有间距」的约定失效。两列中任一侧处于手动摆位时该模式整体跳过，不会推翻用户存下来的逐项坐标。
 
@@ -213,7 +213,7 @@ RadialDial 核心圆圈和经典 Start 按钮的双击统一进入 `WidgetForm.T
 2. 通知需要暂停外部采样的 owner/reader。
 3. 恢复后延迟执行多轮显示器/work-area 重新枚举。
 4. 重建可见表面的 bitmap、Graphics、字体缓存和命中区。
-5. 按右列/左列结构重新定位，再恢复 tab、board 与 Operation。
+5. 按右列/左列结构重新定位，再恢复 tab 和 board，星盘等待下次召出。
 6. 使数据缓存到期，由各 owner 的单飞规则错峰刷新。
 7. 重申 TopMost 组顺序，并按设置处理 SeelenUI 与进程重启流程。
 
@@ -235,10 +235,10 @@ headless owners 不拥有展示缓冲。Codex/Power 的旧 renderer 已删除，
 ## 12. Burn-in、交互与 Z-order
 
 - 右侧 13 个 tile 在自动模式使用同一个列 salt 和 Y 偏移。
-- 左侧 8 个 tab 在自动模式使用同一个列 salt；X 始终钉住 work-area 左缘。
+- 左侧 9 个 tab 在自动模式使用同一个列 salt；X 始终钉住 work-area 左缘。
 - 展开 board 可以使用自己的 named salt，但固定相同展开 X。
-- Operation 使用自己的 named salt。
-- `WidgetForm` hidden host 只拥有两级空闲状态，不绘制防烧屏像素；headless owners 完全不参与。`OperationForm` 在一级或二级时都通过独立的 `hiddenForBurnIn` 可见性来源执行 `Hide()`，不绘制也不占用鼠标；状态回到 `Normal` 后仅在 fullscreen/manual 等其他隐藏来源也已解除时恢复。
+- 星盘圆心固定在目标显示器中央。
+- `WidgetForm` hidden host 只拥有两级空闲状态，不绘制防烧屏像素；headless owners 完全不参与。`OperationForm` 在一级或二级时都通过独立的 `hiddenForBurnIn` 可见性来源执行 `Hide()`，不绘制也不占用鼠标；再次长按组合键可在显示策略允许时重新打开。
 - 一级下，左侧 `EdgeDockTabForm` 静止态绘制深灰色梯形与角色色箭头，悬停只恢复当前梯形的角色色；右侧 tile/expand 使用 `BurnInProtection.LevelOneLuminancePercent = 45`，命中任意右侧窗口时整组恢复亮度和原始强调色。
 - 进入二级时先强制收起当前右侧展开窗并清除其 tile owner；二级视觉保持一级结构，非悬停时只反转左箭头与右 tile 环形强调色。鼠标命中任意右侧小窗或展开窗时，整个右侧组临时按 Normal 呈现（亮度、原色、中心白字与展开窗中性文字全部恢复），但真实级别不退出二级；离开后立即重新变暗、反色并隐藏文字。左 tab 悬停时箭头与梯形一起恢复原色。角色色标签、灰色轨道、board 内容和 Operation 不做全位图反相。
 - 鼠标移动在保护激活后是局部显现手势，不退出状态；点击、滚轮或键盘输入会退出并重启两级计时。显示挂起、布局编辑和关闭也归零状态。
@@ -252,7 +252,6 @@ TopMost 恢复只遍历当前可见 forms，保持组内顺序，并把本程序
 `GlobalLayoutEditorForm.BuildEditableSurfaceIds()` 的规范集合恰好 22 项：
 
 ```text
-Operation
 LeftDockTab.Network
 LeftDockTab.SpecBoard
 LeftDockTab.Guard
@@ -261,6 +260,7 @@ LeftDockTab.ResetSpeed
 LeftDockTab.SystemDay
 LeftDockTab.Captions
 LeftDockTab.Errors
+LeftDockTab.Calendar
 MetricTile.Cpu
 MetricTile.Memory
 MetricTile.Disk
@@ -280,7 +280,7 @@ MetricTile.AntigravityClaudeGptQuota
 
 不得加入：
 
-- 8 个展开 board（由各自 tab 代表）。
+- 中央星盘和 9 个展开 board（由各自 tab 代表）。
 - `Win11SettingsForm`。
 - `WidgetForm` hidden host。
 - Radar/Power headless owners。
@@ -331,7 +331,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-Arm64.ps1 -OutputPat
 .\_build\DesktopCodexAssistant-arm64-test.exe --test-operation-panel
 ```
 
-人工核对重点：右侧恰好 13 个独立 tile、左侧恰好 8 个 tab/board、Operation 正常、Settings 可从任务栏/Alt+Tab 返回、全局编辑恰好 22 项、Network 只有 Dock 展示，以及三个隐藏对象从未出现在桌面、任务栏、布局编辑器或渲染样张中。
+人工核对重点：右侧恰好 13 个独立 tile、左侧恰好 9 个 tab/board、Operation 正常、Settings 可从任务栏/Alt+Tab 返回、全局编辑恰好 22 项、Network 只有 Dock 展示，以及三个隐藏对象从未出现在桌面、任务栏、布局编辑器或渲染样张中。
 
 ## 9. 自检期的离屏呈现与启动期不露面
 
@@ -395,8 +395,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-Arm64.ps1 -OutputPat
 
 ## 11. 启动入场动画
 
-右侧十一枚磁贴自屏幕外缘依次滑入并淡入（每枚错开 32ms、单枚 280ms、缓出三次曲线），
-操作面板在级联过半时自下浮起，640ms 收尾。由 `StartupIntroAnimationEnabled` 控制，默认开启。
+右侧可见磁贴自屏幕外缘依次滑入并淡入（每枚错开 32ms、单枚 280ms、缓出三次曲线），
+中央时钟在磁贴进场后原位淡入。由 `StartupIntroAnimationEnabled` 控制，默认开启。
 
 代价被刻意压到最低：动画只改 `UpdateLayeredWindow` 的目标落点与整窗 alpha
 （`LayeredWidgetFormBase.ApplyIntroFrame` / `ClearIntroFrame`），`refreshNativeBitmap` 为 false，

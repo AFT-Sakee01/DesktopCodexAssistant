@@ -3,22 +3,21 @@ using System.Drawing;
 using System.Threading;
 using System.Windows.Forms;
 
-// Startup entrance for the right tile column and the operation panel. Every visible surface used to
+// Startup entrance for the right tile column and the centre clock. Every visible surface used to
 // appear in the same frame: correct, but it read as a pop rather than a start.
 //
 // The motion is deliberately cheap. It only moves the UpdateLayeredWindow destination and scales the
 // per-window alpha, so no surface redraws its content while the intro runs.
 internal sealed partial class WidgetForm
 {
-    // 每枚磁贴错开 32ms、单枚 280ms，十一枚合计 600ms；操作面板在磁贴过半时起步，640ms 收尾。
+    // 每枚磁贴错开 32ms、单枚 280ms，十一枚合计 600ms；时钟在磁贴过半时起步，640ms 收尾。
     // 再长就从「入场」变成「等待」了。
     private const int IntroStaggerMs = 32;
     private const int IntroSurfaceDurationMs = 280;
-    private const int IntroOperationDelayMs = 360;
+    private const int IntroClockDelayMs = 360;
     private const int IntroFrameIntervalMs = 16;
-    // 磁贴贴着屏幕右缘，所以从更靠外的位置滑入；操作面板在左下角，从下方浮起。
+    // 磁贴贴着屏幕右缘，所以从更靠外的位置滑入。
     private const int IntroTileTravelPixels = 26;
-    private const int IntroOperationTravelPixels = 14;
 
     private bool introCompleted;
     private bool startupCompleted;
@@ -55,8 +54,8 @@ internal sealed partial class WidgetForm
     internal static int ResolveIntroTotalMs(int tileCount)
     {
         int tiles = ResolveIntroTileDelayMs(Math.Max(1, tileCount) - 1) + IntroSurfaceDurationMs;
-        int operation = IntroOperationDelayMs + IntroSurfaceDurationMs;
-        return Math.Max(tiles, operation);
+        int clock = IntroClockDelayMs + IntroSurfaceDurationMs;
+        return Math.Max(tiles, clock);
     }
 
     private bool IntroAnimationAllowed
@@ -64,7 +63,7 @@ internal sealed partial class WidgetForm
         get { return this.CurrentSettings != null && this.CurrentSettings.StartupIntroAnimationEnabled; }
     }
 
-    // Called once, right after the tile column and the operation panel first become visible.
+    // Called once, right after the tile column and the centre clock first become visible.
     private void StartStartupIntro()
     {
         if (this.introCompleted)
@@ -116,20 +115,12 @@ internal sealed partial class WidgetForm
             tile.ApplyIntroFrame(new Point(offsetX, 0), progress);
         }
 
-        if (this.operationForm != null && !this.operationForm.IsDisposed && this.operationForm.Visible)
-        {
-            float progress = ResolveIntroProgress(elapsedMs, IntroOperationDelayMs, IntroSurfaceDurationMs);
-            int offsetY = (int)Math.Round(IntroOperationTravelPixels * (1.0f - progress) * travelScale);
-            this.operationForm.ApplyIntroFrame(new Point(0, offsetY), progress);
-        }
-
         if (this.centerClock != null && !this.centerClock.IsDisposed && this.centerClock.Visible)
         {
-            // The centre clock has no edge to slide in from: it fades up in place, on the
-            // operation panel's beat so the three module kinds arrive as one gesture.
+            // The centre clock fades in place after the first few tiles enter.
             this.centerClock.ApplyIntroFrame(
                 Point.Empty,
-                ResolveIntroProgress(elapsedMs, IntroOperationDelayMs, IntroSurfaceDurationMs));
+                ResolveIntroProgress(elapsedMs, IntroClockDelayMs, IntroSurfaceDurationMs));
         }
     }
 
@@ -149,11 +140,6 @@ internal sealed partial class WidgetForm
             {
                 tile.ClearIntroFrame();
             }
-        }
-
-        if (this.operationForm != null && !this.operationForm.IsDisposed)
-        {
-            this.operationForm.ClearIntroFrame();
         }
 
         if (this.centerClock != null && !this.centerClock.IsDisposed)
@@ -197,16 +183,16 @@ internal sealed partial class WidgetForm
             throw new InvalidOperationException("Startup intro must stagger by tile index.");
         }
 
-        // 总时长取「最后一枚磁贴」与「操作面板」两条线里晚的那条——操作面板起步晚、收尾也晚，
+        // 总时长取「最后一枚磁贴」与「时钟」两条线里晚的那条——时钟起步晚、收尾也晚，
         // 只按磁贴算会把它的最后一帧截掉。
         int total = ResolveIntroTotalMs(11);
-        if (total != Math.Max(10 * IntroStaggerMs + IntroSurfaceDurationMs, IntroOperationDelayMs + IntroSurfaceDurationMs))
+        if (total != Math.Max(10 * IntroStaggerMs + IntroSurfaceDurationMs, IntroClockDelayMs + IntroSurfaceDurationMs))
         {
             throw new InvalidOperationException("Startup intro total must cover whichever surface finishes last, got " + total);
         }
 
         if (ResolveIntroProgress(total, ResolveIntroTileDelayMs(10), IntroSurfaceDurationMs) != 1.0f ||
-            ResolveIntroProgress(total, IntroOperationDelayMs, IntroSurfaceDurationMs) != 1.0f)
+            ResolveIntroProgress(total, IntroClockDelayMs, IntroSurfaceDurationMs) != 1.0f)
         {
             throw new InvalidOperationException("Startup intro must finish every surface by its total duration.");
         }

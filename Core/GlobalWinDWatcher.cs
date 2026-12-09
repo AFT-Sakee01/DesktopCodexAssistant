@@ -20,9 +20,79 @@ internal sealed class GlobalWinDWatcher : IDisposable
     public GlobalWinDWatcher()
     {
         this.hookProc = HookCallback;
+        this.holdTimer.Tick += OnHoldTimerTick;
     }
 
     public event EventHandler WinDPressed;
+    public event EventHandler DcaHeld;
+
+    private const int HoldMs = 2000;
+    private readonly System.Windows.Forms.Timer holdTimer = new System.Windows.Forms.Timer();
+    private readonly System.Diagnostics.Stopwatch holdClock = new System.Diagnostics.Stopwatch();
+    private int dcaKeys;
+
+    // Only changes to these three keys matter. Typematic repeats never restart or rearm a hold.
+    private static int KeyBit(int vk)
+    {
+        switch (vk)
+        {
+            case VkD: return 1;
+            case 0x43: return 2;
+            case 0x41: return 4;
+            default: return 0;
+        }
+    }
+
+    private void UpdateChord(int vk, bool down)
+    {
+        int bit = KeyBit(vk);
+        int next = down ? this.dcaKeys | bit : this.dcaKeys & ~bit;
+        if (next == this.dcaKeys) return;
+        this.dcaKeys = next;
+        this.holdTimer.Stop();
+        this.holdClock.Reset();
+        if (next == 7)
+        {
+            this.holdClock.Start();
+            this.holdTimer.Interval = HoldMs;
+            this.holdTimer.Start();
+        }
+    }
+
+    internal void ResetChord()
+    {
+        this.holdTimer.Stop();
+        this.holdClock.Reset();
+        this.dcaKeys = 0;
+    }
+
+    private void OnHoldTimerTick(object sender, EventArgs e)
+    {
+        // A desktop switch may hide key-up events. Sample only the three chord keys at dispatch.
+        bool stillHeld = (GetAsyncKeyState(VkD) & GetAsyncKeyState(0x43) & GetAsyncKeyState(0x41) & KeyDownMask) != 0;
+        FinishChordHold(this.holdClock.ElapsedMilliseconds, stillHeld);
+    }
+
+    private void FinishChordHold(long elapsedMs, bool stillHeld)
+    {
+        this.holdTimer.Stop();
+        if (!this.holdClock.IsRunning || this.dcaKeys != 7) return;
+        int remaining = HoldMs - (int)Math.Min(HoldMs, elapsedMs);
+        if (remaining > 0)
+        {
+            this.holdTimer.Interval = remaining;
+            this.holdTimer.Start();
+            return;
+        }
+
+        this.holdClock.Reset();
+        if (stillHeld)
+        {
+            EventHandler handler = this.DcaHeld;
+            if (handler != null) handler(this, EventArgs.Empty);
+        }
+        else ResetChord();
+    }
 
     public bool IsStarted
     {
@@ -49,6 +119,7 @@ internal sealed class GlobalWinDWatcher : IDisposable
 
     public void Stop()
     {
+        ResetChord();
         if (this.hookHandle == IntPtr.Zero)
         {
             return;
@@ -63,6 +134,7 @@ internal sealed class GlobalWinDWatcher : IDisposable
     public void Dispose()
     {
         Stop();
+        this.holdTimer.Dispose();
     }
 
     private IntPtr HookCallback(int code, IntPtr wParam, IntPtr lParam)
@@ -73,6 +145,7 @@ internal sealed class GlobalWinDWatcher : IDisposable
             KeyboardHookStruct key = (KeyboardHookStruct)Marshal.PtrToStructure(lParam, typeof(KeyboardHookStruct));
             bool keyDown = message == WmKeyDown || message == WmSysKeyDown;
             bool keyUp = message == WmKeyUp || message == WmSysKeyUp;
+            if ((keyDown || keyUp) && KeyBit(key.vkCode) != 0) UpdateChord(key.vkCode, keyDown);
             if (key.vkCode == VkD)
             {
                 if (IsWinDGesture(key.vkCode, keyDown, IsWindowsKeyDown()))
@@ -108,6 +181,30 @@ internal sealed class GlobalWinDWatcher : IDisposable
 
     internal static void RunGestureSelfTest()
     {
+        using (GlobalWinDWatcher watcher = new GlobalWinDWatcher())
+        {
+            watcher.UpdateChord(0x41, true);
+            watcher.UpdateChord(VkD, true);
+            if (watcher.holdTimer.Enabled) throw new InvalidOperationException("Partial DCA hold armed.");
+            watcher.UpdateChord(0x43, true);
+            if (!watcher.holdTimer.Enabled || watcher.holdTimer.Interval != HoldMs) throw new InvalidOperationException("Full DCA hold did not arm.");
+            watcher.UpdateChord(VkD, false);
+            if (watcher.holdTimer.Enabled) throw new InvalidOperationException("Early D release did not cancel.");
+            watcher.UpdateChord(VkD, true);
+            int calls = 0;
+            watcher.DcaHeld += delegate { calls++; };
+            watcher.FinishChordHold(HoldMs - 1, true);
+            if (calls != 0 || !watcher.holdTimer.Enabled) throw new InvalidOperationException("Hold fired before two seconds.");
+            watcher.FinishChordHold(HoldMs, true);
+            watcher.FinishChordHold(HoldMs + 1, true);
+            if (calls != 1) throw new InvalidOperationException("A continuous hold must dispatch exactly once.");
+            watcher.UpdateChord(VkD, true);
+            if (watcher.holdTimer.Enabled) throw new InvalidOperationException("Repeat rearmed DCA hold.");
+            watcher.UpdateChord(0x41, false);
+            watcher.UpdateChord(0x41, true);
+            watcher.FinishChordHold(HoldMs, false);
+            if (calls != 1 || watcher.dcaKeys != 0) throw new InvalidOperationException("Stale key state summoned the dial.");
+        }
         if (!IsWinDGesture(VkD, true, true) ||
             IsWinDGesture(VkD, true, false) ||
             IsWinDGesture(VkD, false, true) ||

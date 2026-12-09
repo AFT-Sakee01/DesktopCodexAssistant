@@ -131,6 +131,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
 
         InitializeLayerScaleFromCurrentDpi();
         ApplyLayerScaleFromSettings(this.CurrentSettings);
+        RefreshRadialScreenBounds();
 
         this.FormBorderStyle = FormBorderStyle.None;
         this.ShowInTaskbar = false;
@@ -157,6 +158,9 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
         this.appSettingsSingleClickTimer.Interval = Math.Max(1, SystemInformation.DoubleClickTime);
         this.appSettingsSingleClickTimer.Tick += OnAppSettingsSingleClickTimerTick;
 
+        this.coreCloseTimer.Interval = Math.Max(1, SystemInformation.DoubleClickTime);
+        this.coreCloseTimer.Tick += OnCoreCloseTick;
+
         this.hoverToolTip = new ToolTip();
         this.hoverToolTip.ShowAlways = true;
         this.hoverToolTip.InitialDelay = 450;
@@ -164,18 +168,10 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
         this.hoverToolTip.AutoPopDelay = 5000;
     }
 
-    protected override void OnShown(EventArgs e)
-    {
-        base.OnShown(e);
-        ApplyRuntimeSettings(this.CurrentSettings);
-        UpdateForegroundFpsTimer();
-        PositionOperationWindow();
-        RenderLayeredWindow();
-    }
-
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         this.formClosing = true;
+        this.coreCloseTimer.Dispose();
         this.animationTimer.Stop();
         this.animationTimer.Tick -= OnAnimationTimerTick;
         this.animationTimer.Dispose();
@@ -234,8 +230,18 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
 
         if (m.Msg == WM_DISPLAYCHANGE || m.Msg == WM_SETTINGCHANGE)
         {
-            PositionOperationWindow();
+            RefreshRadialScreenBounds();
+            if (this.radialMenuOpen) ApplyRadialSizeAndPosition();
+            else PositionOperationWindow();
         }
+    }
+
+    private Rectangle radialScreenBounds;
+
+    private void RefreshRadialScreenBounds()
+    {
+        Rectangle workArea = this.CurrentSettings.GetWorkAreaForModule(WidgetSettings.ModuleOperation);
+        this.radialScreenBounds = Screen.FromRectangle(workArea).Bounds;
     }
 
     public void ApplyRuntimeSettings(WidgetSettings settings)
@@ -243,6 +249,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
         this.CurrentSettings = settings.Clone();
         this.CurrentSettings.Normalize();
         ApplyLayerScaleFromSettings(this.CurrentSettings);
+        RefreshRadialScreenBounds();
         this.MinimumSize = ScaleWindowSize(new Size(WidgetSettings.MinOperationButtonSize, WidgetSettings.MinOperationButtonSize));
         this.MaximumSize = new Size(4000, 4000);
         ResetLayoutCaches();
@@ -355,7 +362,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
     internal bool SetHiddenForBurnIn(bool hidden)
     {
         bool sourceChanged = this.hiddenForBurnIn != hidden;
-        bool shouldHide = hidden || this.hiddenForFullscreen;
+        bool shouldHide = hidden || this.hiddenForFullscreen || !this.radialMenuOpen;
         bool visibilityDrifted = this.Visible == shouldHide;
         if (!sourceChanged && !visibilityDrifted)
         {
@@ -369,8 +376,9 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
     private bool ApplyOperationWindowVisibility()
     {
         bool wasVisible = this.Visible;
-        if (this.hiddenForFullscreen || this.hiddenForBurnIn)
+        if (this.hiddenForFullscreen || this.hiddenForBurnIn || this.displaySuspended || !this.radialMenuOpen)
         {
+            if (this.radialMenuOpen) ResetRadialMenu();
             this.animationTimer.Stop();
             this.foregroundFpsTimer.Stop();
             if (this.Visible)
@@ -451,6 +459,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
     public void PrepareForDisplaySuspend()
     {
         this.displaySuspended = true;
+        ApplyOperationWindowVisibility();
         this.animationTimer.Stop();
         this.foregroundFpsTimer.Stop();
         if (this.specBoardForm != null && !this.specBoardForm.IsDisposed)
@@ -477,11 +486,6 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
             this.IsDisposed)
         {
             return;
-        }
-
-        if (ShouldRefreshBurnInPosition())
-        {
-            PositionOperationWindow();
         }
 
         DateTime now = DateTime.UtcNow;
@@ -872,6 +876,13 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
     private void OnAnimationTimerTick(object sender, EventArgs e)
     {
         bool changed = UpdateAnimationState();
+        if (this.radialOpening.IsRunning)
+        {
+            double t = Math.Min(1.0, this.radialOpening.Elapsed.TotalMilliseconds / RadialOpeningMs);
+            this.radialSpread = (float)(1.0 - 0.65 * (1.0 - t) * (1.0 - t));
+            if (t >= 1.0) this.radialOpening.Reset();
+            changed = true;
+        }
         if (changed)
         {
             RenderLayeredWindow();
@@ -2381,22 +2392,11 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
 
     private void PositionOperationWindow()
     {
-        if (this.hiddenForFullscreen)
-        {
-            return;
-        }
-
-        Rectangle workArea = this.CurrentSettings.GetWorkAreaForModule(WidgetSettings.ModuleOperation);
-        int left = workArea.Left + this.CurrentSettings.ScaleResolutionCompatibilityOffset(Math.Max(0, this.CurrentSettings.OperationLeftOffset));
-        int top = workArea.Bottom - this.Height - this.CurrentSettings.ScaleResolutionCompatibilityOffset(Math.Max(0, this.CurrentSettings.OperationBottomOffset));
-        left = Math.Max(workArea.Left, Math.Min(left, workArea.Right - this.Width));
-        top = Math.Max(workArea.Top, Math.Min(top, workArea.Bottom - this.Height));
-        Point shiftedLocation = BurnInProtection.ApplyRuntimeOffset(
-            new Point(left, top),
-            this.Size,
-            workArea,
-            BurnInProtection.OperationPanelSalt);
-        this.Location = ApplySelfTestOffscreenOffset(shiftedLocation);
+        Rectangle screen = this.radialScreenBounds;
+        this.Location = ApplySelfTestOffscreenOffset(new Point(
+            screen.Left + (screen.Width - this.Width) / 2,
+            screen.Top + (screen.Height - this.Height) / 2));
+        if (!this.Visible || !this.radialMenuOpen) return;
 
         NativeMethods.SetWindowPos(
             this.Handle,
@@ -2407,8 +2407,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
             this.Height,
             NativeMethods.SWP_NOACTIVATE |
             NativeMethods.SWP_NOOWNERZORDER |
-            NativeMethods.SWP_FRAMECHANGED |
-            NativeMethods.SWP_SHOWWINDOW);
+            NativeMethods.SWP_FRAMECHANGED);
     }
 
     private bool UpdateAnimationState()
@@ -2439,7 +2438,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
 
     private bool NeedsAnimationTimer()
     {
-        if (IsPressAnimationActive(DateTime.UtcNow))
+        if (this.radialOpening.IsRunning || IsPressAnimationActive(DateTime.UtcNow))
         {
             return true;
         }
@@ -2512,6 +2511,11 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
     public void RefreshNightScheduleFromOwnerTick()
     {
         RefreshNightScheduleAtExistingTick();
+    }
+
+    protected override bool CanRenderLayeredWindow()
+    {
+        return this.radialMenuOpen && !this.displaySuspended && base.CanRenderLayeredWindow();
     }
 
     protected override void DrawWindowContent(Graphics g)
@@ -3174,6 +3178,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
         RunMouseButtonAcceptanceSelfTest();
         RunOperationDoubleClickRoutingSelfTest();
         RunRadialDialSelfTest();
+        GlobalWinDWatcher.RunGestureSelfTest();
         AiQuickMenuForm.RunSelfTest();
         EdgeDockTabForm.RunSelfTest();
         OutsideClickDismissalMonitor.RunSelfTest();

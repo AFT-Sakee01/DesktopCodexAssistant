@@ -215,9 +215,7 @@ internal sealed class GlobalLayoutEditorForm : Form
         }
     }
 
-    // The converged editor exposes only real on-screen surfaces: Operation, seven left-dock tabs,
-    // and ten right-side tiles. Headless owners and retired classic windows must never reappear
-    // merely because layout editing bypasses environmental hiding.
+    // Only the two edge columns have editable desktop positions.
     private static List<string> BuildEditableSurfaceIds(WidgetSettings settings)
     {
         List<string> result = new List<string>();
@@ -225,8 +223,6 @@ internal sealed class GlobalLayoutEditorForm : Form
         {
             return result;
         }
-
-        result.Add(WidgetSettings.ModuleOperation);
 
         string[] leftOrder = WidgetSettings.NormalizeLeftDockButtonOrder(settings.LeftDockButtonOrder);
         for (int i = 0; i < leftOrder.Length; i++)
@@ -253,12 +249,6 @@ internal sealed class GlobalLayoutEditorForm : Form
 
     private void AddLayoutItem(string moduleId)
     {
-        if (string.Equals(moduleId, WidgetSettings.ModuleOperation, StringComparison.Ordinal))
-        {
-            this.items.Add(new LayoutItem(moduleId, "操作面板", GetOperationBounds()));
-            return;
-        }
-
         EdgeDockTabRole role;
         if (TryGetLeftDockRole(moduleId, out role))
         {
@@ -446,17 +436,6 @@ internal sealed class GlobalLayoutEditorForm : Form
         }
     }
 
-    private Rectangle GetOperationBounds()
-    {
-        Rectangle workArea = this.workingSettings.GetWorkAreaForModule(WidgetSettings.ModuleOperation);
-        float scale = GetDesktopScale();
-        int width = WidgetSettings.GetOperationWindowWidth(this.workingSettings.OperationButtonSize, scale);
-        int height = WidgetSettings.GetOperationWindowHeight(this.workingSettings.OperationButtonSize, scale);
-        int left = workArea.Left + Math.Max(0, this.workingSettings.OperationLeftOffset);
-        int top = workArea.Bottom - height - Math.Max(0, this.workingSettings.OperationBottomOffset);
-        return new Rectangle(left, top, Math.Max(1, width), Math.Max(1, height));
-    }
-
     private void ApplyItemBoundsToSettings(LayoutItem item)
     {
         EdgeDockTabRole leftDockRole;
@@ -476,35 +455,8 @@ internal sealed class GlobalLayoutEditorForm : Form
             return;
         }
 
-        Screen screen = FindBestScreen(item.Bounds);
-        if (screen == null)
-        {
-            screen = Screen.PrimaryScreen;
-        }
-
-        SetModuleDisplayDeviceName(item.ModuleId, screen == null || screen.Primary ? string.Empty : screen.DeviceName);
-        // Tiles share the main widget work-area baseline; Operation has its own visible-module
-        // baseline. No retired/headless module is allowed through this editor path.
-        string workAreaModule = tileIndex >= 0
-            ? WidgetSettings.ModuleMain
-            : WidgetSettings.ModuleOperation;
-
-        Rectangle workArea = screen == null ? this.workingSettings.GetWorkAreaForModule(workAreaModule) : screen.WorkingArea;
-        if (workArea.Width <= 0 || workArea.Height <= 0)
-        {
-            workArea = this.workingSettings.GetWorkAreaForModule(workAreaModule);
-        }
-
-        int bottomY = item.Bounds.Bottom - 1;
         if (tileIndex >= 0)
-        {
-            this.workingSettings.SetMetricTilePosition(tileIndex, item.Bounds.Left, bottomY);
-        }
-        else if (string.Equals(item.ModuleId, WidgetSettings.ModuleOperation, StringComparison.Ordinal))
-        {
-            this.workingSettings.OperationLeftOffset = item.Bounds.Left - workArea.Left;
-            this.workingSettings.OperationBottomOffset = workArea.Bottom - item.Bounds.Bottom;
-        }
+            this.workingSettings.SetMetricTilePosition(tileIndex, item.Bounds.Left, item.Bounds.Bottom - 1);
 
         this.workingSettings.Normalize();
     }
@@ -571,24 +523,6 @@ internal sealed class GlobalLayoutEditorForm : Form
             case EdgeDockTabRole.Calendar:
                 settings.CalendarBoardLeftDockTabCenterY = centerY;
                 break;
-        }
-    }
-
-    private void SetModuleDisplayDeviceName(string moduleId, string displayDeviceName)
-    {
-        // Metric tiles have no per-tile display setting: they follow the main widget's target
-        // display, so dragging one to another monitor stores absolute coordinates without
-        // repointing a module baseline.
-        EdgeDockTabRole ignoredRole;
-        if (MetricTileIndexOf(moduleId) >= 0 || TryGetLeftDockRole(moduleId, out ignoredRole))
-        {
-            return;
-        }
-
-        displayDeviceName = WidgetSettings.NormalizeDisplayDeviceName(displayDeviceName);
-        if (string.Equals(moduleId, WidgetSettings.ModuleOperation, StringComparison.Ordinal))
-        {
-            this.workingSettings.OperationDisplayDeviceName = displayDeviceName;
         }
     }
 
@@ -851,7 +785,6 @@ internal sealed class GlobalLayoutEditorForm : Form
         List<string> edgeIds = BuildEditableSurfaceIds(edge);
         List<string> expectedIds = new List<string>
         {
-            WidgetSettings.ModuleOperation,
             "LeftDockTab.Network",
             "LeftDockTab.SpecBoard",
             "LeftDockTab.Guard",
@@ -878,7 +811,7 @@ internal sealed class GlobalLayoutEditorForm : Form
         if (!HaveSameSurfaceIds(edgeIds, expectedIds))
         {
             throw new InvalidOperationException(
-                "Global layout editor must expose the exact canonical 23-surface plan: Operation, nine dock tabs, and thirteen tiles.");
+                "Global layout editor must expose the exact canonical 22-surface plan: nine dock tabs, and thirteen tiles.");
         }
 
         edge.VisibilityMode = WidgetVisibilityMode.HideWhenOverlapped;

@@ -8,46 +8,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-// RadialDial (added 1.0.4.57, tiered custom-icon menu 1.0.4.58, generic multi-level tree 1.0.4.59+):
-// the operation panel is always docked to the screen's bottom-left corner (PositionOperationWindow
-// anchors left to workArea.Left and bottom to workArea.Bottom), so a fan menu can only grow right
-// (+X) and up (-Y) from its core -- a 90-degree quadrant, never a full circle. RadialDial owns its
-// own geometry, hit-testing, icon set and mouse routing in this file; OperationForm.cs only branches
-// into it via IsRadialDialActive() at the top of GetDesiredSize(), the mouse handlers, one case in
-// the DrawOperationWindow dispatcher, and one idle-collapse check inside ProcessSharedInteractionTick.
-//
-// The menu is a generic tree (RadialNode: Id/Label/color/icon delegate/Children/Execute/toggle/
-// unavailable/busy/tooltip), not a hand-coded set of enums switched over per level. Extending the
-// menu -- adding a button or a whole new nesting level -- means adding nodes inside BuildRadialRoots()
-// and nothing else; ComputeRadialLayout/hit-testing/drawing/click-dispatch all walk the tree
-// generically and auto-distribute each level's siblings across a density-aware arc inside the
-// up-right quadrant. Sparse levels keep the old compact 8-82 degree arc; denser levels expand
-// toward the full 0-90 degree quadrant so large setting groups do not bunch up in the middle.
-//
-// Levels stay visible simultaneously while navigating deeper (drilling into a category does NOT hide
-// the ring(s) above it) -- radialSelectionPathIds records which sibling is "expanded" at each depth,
-// and every level from the root ring down to (path.Count + 1) renders every tick. Gray rail lines
-// connect siblings within a level; a light-green line traces core -> selected L1 -> selected L2 -> ...
-// to show the active drill path across rings. Selected (expanded) branch nodes get a blue ring +
-// light-blue fill; toggle-type leaves show green (on) / red (off) fill instead of their category tint.
-// The core shows the active L1 category's icon plus small dots for how many rings are open, and
-// doubles as the open/close control. An idle timer (ShouldRadialIdleCollapse, ticked from
-// OperationForm.ProcessSharedInteractionTick) auto-collapses the whole menu after a few seconds with
-// no interaction, since levels no longer collapse themselves while browsing.
+// Each visible tree level owns a concentric ring. Drawing and pointer routing consume the same
+// layout, including the short outward movement when the keyboard chord opens the root ring.
 internal sealed partial class OperationForm
 {
-    // Angles are degrees measured counter-clockwise from straight right (0 = east, 90 = north/up),
-    // matching the up-right quadrant the window is physically allowed to occupy.
-    private const float RadialSparseArcStartDeg = 8.0f;
-    private const float RadialSparseArcEndDeg = 82.0f;
-    private const float RadialMediumArcStartDeg = 2.0f;
-    private const float RadialMediumArcEndDeg = 88.0f;
-    private const float RadialDenseArcStartDeg = 0.0f;
-    private const float RadialDenseArcEndDeg = 90.0f;
-    private const int RadialMediumArcMinItems = 4;
-    private const int RadialDenseArcMinItems = 7;
+    private readonly Stopwatch radialOpening = new Stopwatch();
+    private float radialSpread = 1.0f;
+    private const int RadialOpeningMs = 180;
     private const float RadialGapScale = 0.34f;
-    private const float RadialLevelSpacingMultiplier = 2.0f;
     private const float RadialMinItemSpacingScale = 1.22f;
     private static readonly Color RadialSettingsColor = Color.FromArgb(198, 193, 182);
     private static readonly Color RadialSystemColor = Color.FromArgb(120, 214, 189);
@@ -688,139 +656,43 @@ internal sealed partial class OperationForm
 
         int itemSize = GetSmallButtonSize();
         float coreRadius = coreSize / 2.0f;
-        float previousRadius = coreRadius;
-        float maxRight = coreRadius;
-        float maxUp = coreRadius;
-        List<PointF[]> levelOffsets = new List<PointF[]>();
-
-        for (int levelIdx = 0; levelIdx < levelNodeLists.Count; levelIdx++)
+        float radius = coreRadius;
+        List<float> radii = new List<float>();
+        foreach (List<RadialNode> nodes in levelNodeLists)
         {
-            int count = levelNodeLists[levelIdx].Count;
-            float baseRadius = levelIdx == 0
-                ? coreRadius + coreSize * RadialGapScale + itemSize / 2.0f
-                : previousRadius + itemSize * (RadialGapScale + 1.0f) * RadialLevelSpacingMultiplier;
-            float arcStartDeg;
-            float arcEndDeg;
-            GetRadialArcForLevel(count, out arcStartDeg, out arcEndDeg);
-            float radius = ComputeRingRadius(baseRadius, count, itemSize, arcStartDeg, arcEndDeg);
-            previousRadius = radius;
-            PointF[] offsets = ComputeArcOffsets(count, radius, arcStartDeg, arcEndDeg);
-            levelOffsets.Add(offsets);
-            AccumulateExtent(offsets, itemSize, ref maxRight, ref maxUp);
+            radius += radii.Count == 0 ? coreSize * RadialGapScale + itemSize / 2f
+                : itemSize * (1f + RadialGapScale);
+            // Adjacent centers are a chord apart. Reserve their diameter even on dense rings.
+            if (nodes.Count > 1)
+                radius = Math.Max(radius, (float)(itemSize * RadialMinItemSpacingScale / (2 * Math.Sin(Math.PI / nodes.Count))));
+            radii.Add(radius);
         }
 
-        float coreCenterX = margin + coreRadius;
-        int windowWidth = (int)Math.Ceiling(coreCenterX + maxRight + margin);
-        int windowHeight = (int)Math.Ceiling(margin + coreRadius + maxUp + margin);
-        float coreCenterY = windowHeight - margin - coreRadius;
-
-        layout.WindowSize = new Size(windowWidth, windowHeight);
-        layout.Core = new RectangleF(coreCenterX - coreRadius, coreCenterY - coreRadius, coreSize, coreSize);
-
-        for (int levelIdx = 0; levelIdx < levelNodeLists.Count; levelIdx++)
+        float diameter = 2 * (radius + itemSize / 2f + margin + itemSize * 0.12f);
+        int side = Math.Min((int)Math.Ceiling(diameter), Math.Min(4000, Math.Min(this.radialScreenBounds.Width, this.radialScreenBounds.Height)));
+        float fit = Math.Min(1f, side / diameter);
+        float center = side / 2f;
+        float core = coreSize * fit;
+        float item = itemSize * fit;
+        layout.WindowSize = new Size(side, side);
+        layout.Core = new RectangleF(center - core / 2f, center - core / 2f, core, core);
+        for (int level = 0; level < radii.Count; level++)
         {
-            RadialLevelLayout ll = new RadialLevelLayout();
-            ll.Nodes = levelNodeLists[levelIdx];
-            ll.Rects = BuildRectsFromOffsets(levelOffsets[levelIdx], coreCenterX, coreCenterY, itemSize);
-            layout.Levels.Add(ll);
+            List<RadialNode> nodes = levelNodeLists[level];
+            RectangleF[] rects = new RectangleF[nodes.Count];
+            float distance = radii[level] * fit * this.radialSpread;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                double angle = 2 * Math.PI * i / nodes.Count - Math.PI / 2;
+                float x = center + distance * (float)Math.Cos(angle);
+                float y = center + distance * (float)Math.Sin(angle);
+                rects[i] = new RectangleF(x - item / 2f, y - item / 2f, item, item);
+            }
+            layout.Levels.Add(new RadialLevelLayout { Nodes = nodes, Rects = rects });
         }
-
         return layout;
     }
 
-    // Grows the ring radius beyond the resting gap-from-previous-ring radius whenever the arc is
-    // dense enough that evenly-spaced items would otherwise overlap.
-    private static float ComputeRingRadius(float baseRadius, int itemCount, float itemSize, float arcStartDeg, float arcEndDeg)
-    {
-        if (itemCount <= 1)
-        {
-            return baseRadius;
-        }
-
-        float archSpanDeg = arcEndDeg - arcStartDeg;
-        double gapRad = (archSpanDeg / (itemCount - 1)) * Math.PI / 180.0;
-        double sinHalfGap = Math.Sin(gapRad / 2.0);
-        if (sinHalfGap < 0.001)
-        {
-            return baseRadius;
-        }
-
-        float required = (float)((itemSize * RadialMinItemSpacingScale) / (2.0 * sinHalfGap));
-        return Math.Max(baseRadius, required);
-    }
-
-    private static void GetRadialArcForLevel(int itemCount, out float startDeg, out float endDeg)
-    {
-        if (itemCount >= RadialDenseArcMinItems)
-        {
-            startDeg = RadialDenseArcStartDeg;
-            endDeg = RadialDenseArcEndDeg;
-            return;
-        }
-
-        if (itemCount >= RadialMediumArcMinItems)
-        {
-            startDeg = RadialMediumArcStartDeg;
-            endDeg = RadialMediumArcEndDeg;
-            return;
-        }
-
-        startDeg = RadialSparseArcStartDeg;
-        endDeg = RadialSparseArcEndDeg;
-    }
-
-    // Offsets are in "quadrant space": origin at the core center, +X right, +Y UP (not screen Y-down
-    // yet -- BuildRectsFromOffsets flips the sign when placing items).
-    private static PointF[] ComputeArcOffsets(int count, float radius, float arcStartDeg, float arcEndDeg)
-    {
-        PointF[] result = new PointF[count];
-        if (count <= 0)
-        {
-            return result;
-        }
-
-        if (count == 1)
-        {
-            double midRad = ((arcStartDeg + arcEndDeg) / 2.0) * Math.PI / 180.0;
-            result[0] = new PointF((float)(Math.Cos(midRad) * radius), (float)(Math.Sin(midRad) * radius));
-            return result;
-        }
-
-        for (int i = 0; i < count; i++)
-        {
-            double t = (double)i / (count - 1);
-            double angleDeg = arcStartDeg + t * (arcEndDeg - arcStartDeg);
-            double angleRad = angleDeg * Math.PI / 180.0;
-            result[i] = new PointF((float)(Math.Cos(angleRad) * radius), (float)(Math.Sin(angleRad) * radius));
-        }
-
-        return result;
-    }
-
-    private static void AccumulateExtent(PointF[] offsets, int itemSize, ref float maxRight, ref float maxUp)
-    {
-        float half = itemSize / 2.0f;
-        for (int i = 0; i < offsets.Length; i++)
-        {
-            maxRight = Math.Max(maxRight, offsets[i].X + half);
-            maxUp = Math.Max(maxUp, offsets[i].Y + half);
-        }
-    }
-
-    private static RectangleF[] BuildRectsFromOffsets(PointF[] offsets, float coreCenterX, float coreCenterY, int size)
-    {
-        RectangleF[] rects = new RectangleF[offsets.Length];
-        for (int i = 0; i < offsets.Length; i++)
-        {
-            float cx = coreCenterX + offsets[i].X;
-            float cy = coreCenterY - offsets[i].Y;
-            rects[i] = new RectangleF(cx - size / 2.0f, cy - size / 2.0f, size, size);
-        }
-
-        return rects;
-    }
-
-    // ---------------------------------------------------------------------------------------------
     // Hit-testing / mouse routing (branched into from OperationForm.cs's OnMouseDown/Up/Move/Leave)
     // ---------------------------------------------------------------------------------------------
 
@@ -991,40 +863,42 @@ internal sealed partial class OperationForm
         CloseRadialMenu();
     }
 
-    private void ExecuteRadialCoreSingleClick()
-    {
-        if (this.radialMenuOpen)
-        {
-            CloseRadialMenu();
-        }
-        else
-        {
-            OpenRadialMenu();
-        }
-    }
-
     private bool ShouldKeepRadialMenuOpenAfterLeafClick()
     {
         return this.CurrentSettings == null ||
             this.CurrentSettings.OperationRadialKeepOpenAfterLeafClickEnabled;
     }
 
-    private void OpenRadialMenu()
+    internal void OpenRadialMenu()
     {
+        if (this.radialMenuOpen || this.displaySuspended || this.hiddenForFullscreen || this.hiddenForBurnIn || this.formClosing) return;
+        this.radialSpread = 0.35f;
+        this.radialOpening.Restart();
         PrepareForRadialOverlayShow();
         this.radialMenuOpen = true;
         this.radialSelectionPathIds = new List<string>();
         this.radialLastInteractionUtc = DateTime.UtcNow;
         ClearRadialTransientState();
         ApplyRadialSizeAndPosition();
+        ApplyOperationWindowVisibility();
+        EnsureAnimationTimer();
+    }
+
+    private void ResetRadialMenu()
+    {
+        this.radialOpening.Reset();
+        this.radialSpread = 1f;
+        this.radialMenuOpen = false;
+        this.radialSelectionPathIds.Clear();
+        CancelOperationEntryClick();
+        ClearRadialTransientState();
+        HideHoverToolTip();
     }
 
     private void CloseRadialMenu()
     {
-        this.radialMenuOpen = false;
-        this.radialSelectionPathIds = new List<string>();
-        ClearRadialTransientState();
-        ApplyRadialSizeAndPosition();
+        ResetRadialMenu();
+        ApplyOperationWindowVisibility();
     }
 
     // Mirrors the resize+reposition+redraw the periodic tick already does (OperationForm.cs's timer
@@ -1255,17 +1129,13 @@ internal sealed partial class OperationForm
     {
         ConfigureGraphics(g);
         RadialLayout layout = ComputeRadialLayout();
-        if (!this.radialMenuOpen)
-        {
-            DrawRadialCore(g, layout.Core, new List<RadialNode>());
-            return;
-        }
+        if (!this.radialMenuOpen) return;
 
         List<RadialNode> resolvedPath = ResolveSelectionPath();
 
         for (int levelIdx = 0; levelIdx < layout.Levels.Count; levelIdx++)
         {
-            DrawRadialSameLevelRail(g, layout.Levels[levelIdx].Rects);
+            DrawRadialSameLevelRail(g, layout.Core, layout.Levels[levelIdx].Rects);
         }
 
         DrawRadialPathConnectors(g, layout, resolvedPath);
@@ -1287,23 +1157,14 @@ internal sealed partial class OperationForm
 
     // Gray "rail" connecting every sibling within one level, in the same angular order they're
     // drawn -- a visual backbone so a ring of buttons reads as one group.
-    private void DrawRadialSameLevelRail(Graphics g, RectangleF[] rects)
+    private void DrawRadialSameLevelRail(Graphics g, RectangleF core, RectangleF[] rects)
     {
-        if (rects.Length < 2)
-        {
-            return;
-        }
-
-        PointF[] centers = new PointF[rects.Length];
-        for (int i = 0; i < rects.Length; i++)
-        {
-            centers[i] = new PointF(rects[i].X + rects[i].Width / 2.0f, rects[i].Y + rects[i].Height / 2.0f);
-        }
-
-        using (Pen pen = new Pen(DesignTokens.WithAlpha(Color.White, ScaleAlpha(46, GetBackgroundOpacityAlpha())), Math.Max(1.0f, 1.2f * this.LayerScale)))
-        {
-            g.DrawLines(pen, centers);
-        }
+        if (rects.Length == 0) return;
+        float cx = core.Left + core.Width / 2f;
+        float cy = core.Top + core.Height / 2f;
+        float radius = cy - (rects[0].Top + rects[0].Height / 2f);
+        using (Pen pen = new Pen(DesignTokens.WithAlpha(Color.White, ScaleAlpha(46, GetBackgroundOpacityAlpha())), Math.Max(1f, this.LayerScale)))
+            g.DrawEllipse(pen, cx - radius, cy - radius, 2 * radius, 2 * radius);
     }
 
     // Light-green breadcrumb: core -> selected L1 -> selected L2 -> ... tracing the active drill path
@@ -1482,17 +1343,8 @@ internal sealed partial class OperationForm
         }
     }
 
-    // Collapsed: four-point launcher spark. Open with nothing drilled: back/close chevron. Open with
-    // a category active: that category's own icon, so the core always shows "where the outermost
-    // selection currently is" per the requested core redesign.
     private void DrawRadialCoreGlyph(Graphics g, RectangleF rect, List<RadialNode> resolvedPath)
     {
-        if (!this.radialMenuOpen)
-        {
-            DrawRadialSparkGlyph(g, rect);
-            return;
-        }
-
         if (resolvedPath.Count == 0)
         {
             DrawRadialBackChevronGlyph(g, rect);
@@ -1500,35 +1352,6 @@ internal sealed partial class OperationForm
         }
 
         resolvedPath[0].DrawIcon(g, rect);
-    }
-
-    private void DrawRadialSparkGlyph(Graphics g, RectangleF rect)
-    {
-        float cx = rect.Left + rect.Width / 2.0f;
-        float cy = rect.Top + rect.Height / 2.0f;
-        float r = Math.Min(rect.Width, rect.Height) / 2.0f;
-        using (GraphicsPath star = new GraphicsPath())
-        {
-            PointF[] points = new PointF[8];
-            for (int i = 0; i < 8; i++)
-            {
-                double angle = Math.PI / 4.0 * i;
-                float len = (i % 2 == 0) ? r * 0.95f : r * 0.36f;
-                points[i] = new PointF(cx + (float)Math.Cos(angle) * len, cy + (float)Math.Sin(angle) * len);
-            }
-
-            star.AddPolygon(points);
-            using (SolidBrush brush = new SolidBrush(DesignTokens.Glyph(250)))
-            {
-                g.FillPath(brush, star);
-            }
-        }
-
-        float dotR = r * 0.16f;
-        using (SolidBrush dotBrush = new SolidBrush(DesignTokens.Glyph(255)))
-        {
-            g.FillEllipse(dotBrush, cx - dotR, cy - dotR, dotR * 2.0f, dotR * 2.0f);
-        }
     }
 
     private void DrawRadialBackChevronGlyph(Graphics g, RectangleF rect)
@@ -2086,14 +1909,14 @@ internal sealed partial class OperationForm
             Point outsideCore = new Point((int)Math.Ceiling(rootLayout.Core.Right + 8.0f), coreCenter.Y);
             AssertSelfTest(IsPointInRadialCore(rootLayout, coreCenter), "radial core hit test should include the core center");
             AssertSelfTest(!IsPointInRadialCore(rootLayout, outsideCore), "radial core hit test should reject points outside the core");
-            AssertRadialQuadrant(rootLayout);
+            AssertRadialRings(rootLayout);
 
             form.radialSelectionPathIds = new List<string> { "settings" };
             RadialLayout settingsLayout = form.ComputeRadialLayout();
             AssertSelfTest(settingsLayout.Levels.Count == 2, "the root ring stays visible alongside the settings children ring while drilling in");
             AssertSelfTest(settingsLayout.Levels[1].Nodes.Count == 3, "settings has three children");
             AssertSelfTest(settingsLayout.Levels[1].Nodes.Exists(n => n.Id == "special_settings"), "settings children include the special-settings branch");
-            AssertRadialQuadrant(settingsLayout);
+            AssertRadialRings(settingsLayout);
 
             form.CurrentSettings.OperationSettingsLogicExtensionEnabled = true;
             form.cachedRadialRoots = null;
@@ -2113,25 +1936,13 @@ internal sealed partial class OperationForm
             RadialLayout extendedSettingsLayout = form.ComputeRadialLayout();
             AssertSelfTest(extendedSettingsLayout.Levels.Count == 2, "extended settings ring stays visible alongside the root ring");
             AssertSelfTest(extendedSettingsLayout.Levels[1].Nodes.Count == 5, "extended settings layout shows five settings children");
-            AssertRadialLevelArcCoverage(
-                extendedSettingsLayout,
-                1,
-                3.0,
-                87.0,
-                "extended settings medium-density ring uses most of the available quadrant");
-            AssertRadialQuadrant(extendedSettingsLayout);
+            AssertRadialRings(extendedSettingsLayout);
 
             form.radialSelectionPathIds = new List<string> { "settings", "all_settings", "all_codex", "all_codex_quota_protection" };
             RadialLayout quotaProtectionLayout = form.ComputeRadialLayout();
             AssertSelfTest(quotaProtectionLayout.Levels.Count == 5, "deep all-settings quota protection path renders all open rings");
             AssertSelfTest(quotaProtectionLayout.Levels[4].Nodes.Count == 8, "quota protection branch keeps related switches together");
-            AssertRadialLevelArcCoverage(
-                quotaProtectionLayout,
-                4,
-                1.0,
-                89.0,
-                "dense quota protection ring uses the full available quadrant");
-            AssertRadialQuadrant(quotaProtectionLayout);
+            AssertRadialRings(quotaProtectionLayout);
 
             form.CurrentSettings.OperationSettingsLogicExtensionEnabled = false;
             form.cachedRadialRoots = null;
@@ -2140,7 +1951,7 @@ internal sealed partial class OperationForm
             AssertSelfTest(specialLayout.Levels.Count == 3, "all three rings stay visible when drilled to special settings");
             AssertSelfTest(specialLayout.Levels[2].Nodes.Count == 3, "special settings has three leaves");
             AssertSelfTest(specialLayout.Levels[2].Nodes.Exists(n => n.Id == "ctf_restart"), "special settings includes CTF restart");
-            AssertRadialQuadrant(specialLayout);
+            AssertRadialRings(specialLayout);
 
             List<RadialNode> resolved = form.ResolveSelectionPath();
             AssertSelfTest(
@@ -2286,41 +2097,21 @@ internal sealed partial class OperationForm
         AssertSelfTest(seen.Contains("StartupEnabled"), "radial setting catalog includes startup confirmation toggle");
     }
 
-    private static void AssertRadialLevelArcCoverage(RadialLayout layout, int levelIdx, double maxFirstAngleDeg, double minLastAngleDeg, string message)
+    private static void AssertRadialRings(RadialLayout layout)
     {
-        AssertSelfTest(levelIdx >= 0 && levelIdx < layout.Levels.Count, message + " has a valid level");
-        RectangleF[] rects = layout.Levels[levelIdx].Rects;
-        AssertSelfTest(rects.Length >= 2, message + " has multiple items");
-
-        double firstAngleDeg = GetRadialItemAngleDeg(layout, rects[0]);
-        double lastAngleDeg = GetRadialItemAngleDeg(layout, rects[rects.Length - 1]);
-        AssertSelfTest(firstAngleDeg <= maxFirstAngleDeg, message + " starts near the right edge");
-        AssertSelfTest(lastAngleDeg >= minLastAngleDeg, message + " ends near the top edge");
-    }
-
-    private static double GetRadialItemAngleDeg(RadialLayout layout, RectangleF rect)
-    {
-        double coreCx = layout.Core.Left + layout.Core.Width / 2.0;
-        double coreCy = layout.Core.Top + layout.Core.Height / 2.0;
-        double itemCx = rect.Left + rect.Width / 2.0;
-        double itemCy = rect.Top + rect.Height / 2.0;
-        double right = itemCx - coreCx;
-        double up = coreCy - itemCy;
-        return Math.Atan2(up, right) * 180.0 / Math.PI;
-    }
-
-    private static void AssertRadialQuadrant(RadialLayout layout)
-    {
-        RectangleF windowBounds = new RectangleF(0, 0, layout.WindowSize.Width, layout.WindowSize.Height);
-        for (int levelIdx = 0; levelIdx < layout.Levels.Count; levelIdx++)
+        float center = layout.WindowSize.Width / 2f;
+        AssertSelfTest(layout.WindowSize.Width == layout.WindowSize.Height && layout.Core.Left + layout.Core.Width / 2f == center &&
+            layout.Core.Top + layout.Core.Height / 2f == center, "core remains at the center at every depth");
+        RectangleF bounds = new RectangleF(PointF.Empty, layout.WindowSize);
+        foreach (RadialLevelLayout level in layout.Levels)
         {
-            RectangleF[] rects = layout.Levels[levelIdx].Rects;
-            for (int i = 0; i < rects.Length; i++)
+            float radius = center - level.Rects[0].Top - level.Rects[0].Height / 2f;
+            for (int i = 0; i < level.Rects.Length; i++)
             {
-                AssertSelfTest(windowBounds.Contains(rects[i]), "radial item stays inside the window bounds");
-                AssertSelfTest(
-                    rects[i].Right >= layout.Core.Left && rects[i].Bottom <= layout.Core.Bottom,
-                    "radial item stays in the up-right quadrant from the core (90 degree constraint)");
+                RectangleF rect = level.Rects[i];
+                double angle = 2 * Math.PI * i / level.Rects.Length;
+                AssertSelfTest(bounds.Contains(rect) && Math.Abs(rect.Left + rect.Width / 2f - center - radius * Math.Sin(angle)) < 0.01 &&
+                    Math.Abs(rect.Top + rect.Height / 2f - center + radius * Math.Cos(angle)) < 0.01, "siblings occupy evenly spaced points around the full ring");
             }
         }
     }

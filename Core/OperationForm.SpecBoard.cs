@@ -14,6 +14,14 @@ internal sealed partial class OperationForm
     private SpecBoardForm specBoardForm;
     private OperationEntryClickTarget suppressedOperationEntryMouseUp;
 
+    private readonly System.Windows.Forms.Timer coreCloseTimer = new System.Windows.Forms.Timer();
+
+    private void OnCoreCloseTick(object sender, EventArgs e)
+    {
+        this.coreCloseTimer.Stop();
+        if (this.radialMenuOpen) CloseRadialMenu();
+    }
+
     private void HandleOperationEntryMouseUp(OperationEntryClickTarget target)
     {
         if (this.suppressedOperationEntryMouseUp == target)
@@ -30,13 +38,8 @@ internal sealed partial class OperationForm
 
     private void HandleOperationEntryDoubleClick(OperationEntryClickTarget target)
     {
+        this.coreCloseTimer.Stop();
         this.suppressedOperationEntryMouseUp = target;
-        if (target == OperationEntryClickTarget.RadialCore && this.radialMenuOpen)
-        {
-            // The first click is intentionally immediate. When a second click resolves the gesture
-            // as a double-click, retract that first-click menu before running the double action.
-            CloseRadialMenu();
-        }
 
         if (this.toggleSideSurfacesAction == null)
         {
@@ -80,10 +83,15 @@ internal sealed partial class OperationForm
         }))
         {
             AssertSelfTest(!form.radialMenuOpen, "radial menu starts closed for immediate-click test");
+            form.OpenRadialMenu();
+            form.AssertCenteredRadialWindow();
+            form.radialSelectionPathIds.Add("settings");
+            form.ApplyRadialSizeAndPosition();
+            form.AssertCenteredRadialWindow();
             form.HandleOperationEntryMouseUp(OperationEntryClickTarget.RadialCore);
-            AssertSelfTest(form.radialMenuOpen, "radial core single click opens immediately");
+            AssertSelfTest(form.Visible && form.coreCloseTimer.Enabled, "first click leaves time for a double click");
             form.HandleOperationEntryDoubleClick(OperationEntryClickTarget.RadialCore);
-            AssertSelfTest(!form.radialMenuOpen, "radial core double click retracts immediate single-click menu");
+            AssertSelfTest(form.radialMenuOpen && !form.coreCloseTimer.Enabled, "double-click cancels dismissal");
             AssertSelfTest(sideSurfacesHidden, "radial core double click physically hides side surfaces through the host");
             AssertSelfTest(form.sideSurfacesHiddenByOperationToggle, "radial core mirrors the host hide mode for dimmed rendering");
             Color normalCore = ResolveRadialCoreSurfaceColor(Color.FromArgb(250, 248, 244), false);
@@ -94,13 +102,28 @@ internal sealed partial class OperationForm
                 dimmedCore.B < normalCore.B,
                 "hidden side-surface mode dims the radial core surface");
             form.HandleOperationEntryMouseUp(OperationEntryClickTarget.RadialCore);
-            AssertSelfTest(!form.radialMenuOpen, "post-double-click mouse-up remains suppressed");
+            AssertSelfTest(!form.coreCloseTimer.Enabled, "post-double-click mouse-up remains suppressed");
             form.HandleOperationEntryMouseUp(OperationEntryClickTarget.RadialCore);
             AssertSelfTest(form.radialMenuOpen, "radial expansion remains available while side surfaces are hidden");
             form.HandleOperationEntryDoubleClick(OperationEntryClickTarget.RadialCore);
             AssertSelfTest(!sideSurfacesHidden, "a second radial core double click restores side surfaces through the host");
             AssertSelfTest(!form.sideSurfacesHiddenByOperationToggle, "restoring side surfaces restores the normal radial core surface");
+            form.HandleOperationEntryMouseUp(OperationEntryClickTarget.RadialCore);
+            form.HandleOperationEntryMouseUp(OperationEntryClickTarget.RadialCore);
+            form.OnCoreCloseTick(null, EventArgs.Empty);
+            AssertSelfTest(!form.Visible && !form.radialMenuOpen, "single click dismisses the entire window");
         }
+    }
+
+    private void AssertCenteredRadialWindow()
+    {
+        Rectangle screen = this.radialScreenBounds;
+        Point expected = ApplySelfTestOffscreenOffset(new Point(screen.Left + (screen.Width - this.Width) / 2,
+            screen.Top + (screen.Height - this.Height) / 2));
+        // The offscreen harness shifts by 40000px. USER32 can clamp a top-level window to -32768.
+        bool nativeClamp = OffscreenPresentationForSelfTest && this.Location == new Point(
+            Math.Max(short.MinValue, expected.X), Math.Max(short.MinValue, expected.Y));
+        AssertSelfTest(this.Location == expected || nativeClamp, "dial window centers on the target display at every depth");
     }
 
     private void ExecuteOperationEntrySingleClick(OperationEntryClickTarget target)
@@ -111,12 +134,14 @@ internal sealed partial class OperationForm
         }
         else if (target == OperationEntryClickTarget.RadialCore && IsRadialDialActive())
         {
-            ExecuteRadialCoreSingleClick();
+            // Keep the hit target alive through the system double-click interval.
+            if (this.radialMenuOpen) this.coreCloseTimer.Start();
         }
     }
 
     private void CancelOperationEntryClick()
     {
+        this.coreCloseTimer.Stop();
         this.suppressedOperationEntryMouseUp = OperationEntryClickTarget.None;
     }
 

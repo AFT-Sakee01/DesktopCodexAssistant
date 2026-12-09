@@ -488,16 +488,15 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             new string[] { "分辨率兼容", "ResolutionCompatibilityModeEnabled", "ResolutionCompatibilityScalePercent" },
             new string[] { "可见面缩放", "NetworkMonitorScaleOverridePercent", "OperationScaleOverridePercent", "SpecBoardScaleOverridePercent" },
             new string[] { "显示器分配", "FallbackDisconnectedDisplaysEnabled", "MainDisplayDeviceName", "OperationDisplayDeviceName" },
-            new string[] { "!Spec Board 尺寸", "SpecBoardWidth", "SpecBoardHeight" },
-            new string[] { "!操作面板位置", "OperationLeftOffset", "OperationBottomOffset" }
+            new string[] { "!Spec Board 尺寸", "SpecBoardWidth", "SpecBoardHeight" }
         });
 
-        AddPageGrouped("\uE7B3", "显示与保护", "配置夜间亮度、提醒、防烧屏和扇形速控盘行为。", new string[][]
+        AddPageGrouped("\uE7B3", "显示与保护", "配置夜间亮度、提醒、防烧屏和中央星盘行为。", new string[][]
         {
             new string[] { "夜间时段", "NightScheduleEnabled", "NightScheduleStartMinutes", "NightScheduleEndMinutes", "NightDimLuminancePercent", "NightQuietHoursEnabled" },
             new string[] { "提醒分类", "AlertQuotaEnabled", "AlertResetProtectionEnabled", "AlertServiceHealthEnabled", "AlertCodexTaskEnabled" },
             new string[] { "防烧屏", "BurnInProtectionEnabled", "BurnInLevelOneIdleSeconds", "BurnInLevelTwoDelaySeconds" },
-            new string[] { "扇形速控盘", "OperationRadialIdleCollapseSeconds", "OperationRadialIdleResetOnInteractionEnabled", "OperationRadialKeepOpenAfterLeafClickEnabled" }
+            new string[] { "中央星盘", "OperationRadialIdleCollapseSeconds", "OperationRadialIdleResetOnInteractionEnabled", "OperationRadialKeepOpenAfterLeafClickEnabled" }
         });
 
         AddPageGrouped("\uE737", "右侧磁贴", "性能与 Radar 磁贴列的尺寸和透明度。", new string[][]
@@ -552,7 +551,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             new string[] { "!测试", "CleanIpBadgeTestMode", "NetworkStatusTestMode" }
         });
 
-        AddPageGrouped("\uE700", "操作面板", "左下角操作面板的按钮、透明度和外观。", new string[][]
+        AddPageGrouped("\uE700", "操作面板", "同时按住键盘 D、C、A 两秒，在桌面中央展开星盘。", new string[][]
         {
             new string[] { "按钮与面板", "OperationButtonSize", "OperationPrimaryPanelMode", "OperationSettingsLogicExtensionEnabled", "OperationBackgroundTransparencyPercent", "OperationTransparencyOverridePercent" },
             new string[] { "Spec Board", "SpecBoardTransparencyOverridePercent", "SpecBoardLeftDockTabCenterY", "LeftDockOutsideClickCollapseEnabled", "SpecBoardAutoHideSeconds", "SpecBoardLedgerPath", "SpecBoardManagerWidth", "SpecBoardManagerHeight", "SpecBoardManagerDangerZoneRequiresTypedConfirm" },
@@ -4203,6 +4202,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         {
             "OperationRenderVariant", "CodexRadarTestMode", "ServiceHealthTestMode"
         });
+        AddSettingsUiBindingExemptions(exemptions, "compatibility-only offsets for the retired corner launcher", new string[] { "OperationLeftOffset", "OperationBottomOffset" });
         AddSettingsUiBindingExemptions(exemptions, "compatibility-only power integration flag; retained for existing data flow but hidden from the settings surface", new string[]
         {
             "PowerThermalIntegratedEnabled"
@@ -4634,7 +4634,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "BurnInProtectionEnabled", "启用两级防烧屏" },
         { "BurnInLevelOneIdleSeconds", "一级进入秒数" },
         { "BurnInLevelTwoDelaySeconds", "二级追加秒数" },
-        { "OperationRadialIdleCollapseSeconds", "扇形盘自动收回秒数" },
+        { "OperationRadialIdleCollapseSeconds", "星盘自动收回秒数" },
         { "OperationRadialIdleResetOnInteractionEnabled", "操作后重置收回计时" },
         { "OperationRadialKeepOpenAfterLeafClickEnabled", "末端按钮后保持展开" },
         { "CodexRadarSoftwareMode", "Radar 数据族" },
@@ -4684,7 +4684,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "PerformanceMode", "控制采样、动画和后台刷新节奏。" },
         { "VisibilityMode", "五档：总是可见、全屏时不可见、最大化时不可见、遮挡时不可见、仅桌面可见；默认全屏时不可见。最大化档也包含全屏。" },
         { "CodexPetZOrderProtectionEnabled", "开启后，非桌面模式的小窗口始终排在 Codex 桌面宠物和 SeelenUI 浮层下方；默认开启。" },
-        { "VisibilityOverlapIgnoresOperationPanelEnabled", "仅在“遮挡时不可见”生效；开启后左下角操作面板及其展开区域不会因为被其他应用窗口覆盖而隐藏。" },
+        { "VisibilityOverlapIgnoresOperationPanelEnabled", "仅在“遮挡时不可见”生效；开启后中央星盘及其展开区域不会因为被其他应用窗口覆盖而隐藏。" },
         { "ForceShowForegroundFpsEnabled", "调试用，强制显示前台 FPS 信息。" },
         { "TranslatorKeepAliveEnabled", "每 30 秒检查 DCA-Livetranslator 是否可连接，缺失时恢复为待命；开始翻译仍由你主动操作。" },
         { "TranslatorOverlayAutoOpenEnabled", "本程序启动翻译器后，替你按一下它的覆盖字幕按钮，把那扇透明字幕窗开出来。翻译器自己不记这个状态：每次启动都是关着的，保活重启后也一样。只在本程序启动翻译器时触发，你自己关掉的覆盖窗不会被重新打开。" },
@@ -4719,10 +4719,10 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "BurnInProtectionEnabled", "开启后，无操作先进入一级低亮保护，再进入二级反色/文字抑制保护；点击会退出，悬停只临时恢复对应区域。" },
         { "BurnInLevelOneIdleSeconds", "无操作达到该时长后进入一级；范围 1-300 秒，默认 10 秒。" },
         { "BurnInLevelTwoDelaySeconds", "进入一级后再经过该时长进入二级；范围 1-600 秒，默认 30 秒。" },
-        { "OperationRadialIdleCollapseSeconds", "范围 1-60 秒；设为 0 表示永不自动收回扇形速控盘。" },
-        { "OperationRadialIdleResetOnInteractionEnabled", "开启后鼠标移动、按下或展开新分支会重新开始扇形速控盘自动收回计时。" },
-        { "OperationRadialKeepOpenAfterLeafClickEnabled", "开启后点击扇形速控盘末端按钮不会自动收起菜单；关闭后恢复点击末端按钮即收起。" },
-        { "OperationSettingsLogicExtensionEnabled", "开启后在扇形速控盘“设置”分支中增加常用逻辑和全部开关目录；关闭时保持原来的 3 项设置菜单。" },
+        { "OperationRadialIdleCollapseSeconds", "范围 1-60 秒；设为 0 表示永不自动收回中央星盘。" },
+        { "OperationRadialIdleResetOnInteractionEnabled", "开启后鼠标移动、按下或展开新分支会重新开始中央星盘自动收回计时。" },
+        { "OperationRadialKeepOpenAfterLeafClickEnabled", "开启后点击中央星盘末端按钮不会自动收起菜单；关闭后恢复点击末端按钮即收起。" },
+        { "OperationSettingsLogicExtensionEnabled", "开启后在中央星盘“设置”分支中增加常用逻辑和全部开关目录；关闭时保持原来的 3 项设置菜单。" },
         { "CodexRadarSoftwareMode", "控制后台额度数据族自动按运行态选择，或固定使用 CODEX/CLAUDE；CLAUDE 只读取官方 Claude Code 用量。" },
         { "CodexRadarModelKey", "仅用于 CODEX 数据族的 CodexRadar 模型选择；CLAUDE 额度不区分模型。" },
         { "RadarClockAutoSwitchModelEnabled", "Codex Radar 跨过完整周期仍没有当前模型 IQ 更新时，自动切到站点当天最近刷新 IQ 的模型。" },
@@ -4765,7 +4765,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "SeelenDockForegroundPulseEnabled", "需要时短暂拉前 Seelen Dock，避免被系统窗口压住。" },
         { "FallbackDisconnectedDisplaysEnabled", "指定显示器未连接时，将对应可见面回退到当前主显示器。" },
         { "MainDisplayDeviceName", "留空使用当前主显示器；右侧十一枚磁贴及展开面板按该显示器工作区定位。" },
-        { "OperationDisplayDeviceName", "留空使用当前主显示器；操作面板偏移量按目标显示器左下角计算。" },
+        { "OperationDisplayDeviceName", "留空使用当前主显示器；星盘在目标显示器正中央展开。" },
         { "ResolutionCompatibilityModeEnabled", "默认关闭。开启后按 2880x1800 参考布局投影 Operation、七个 Dock 与十一枚磁贴/展开面板。" },
         { "ResolutionCompatibilityScalePercent", "运行时输出比例，低于 100% 压缩，高于 100% 放大；不会改写保存的真实布局坐标。" },
         { GlobalLayoutEditCommandName, "打开全屏布局编辑遮罩，显示 Operation、固定七个左侧停靠按钮与固定十一枚右侧磁贴；Enter 保存，Esc 放弃。自动排列开启时拖动列成员会整体上下移动。" },
@@ -4809,7 +4809,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "ResetSpeedBoardLeftDockTabCenterY", "自动模式按八看板队列计算位置；手动模式填写屏幕坐标 Y。" },
         { "ResetSpeedBoardAutoHideSeconds", "范围 0-600 秒；0 表示展开后不自动收回。" },
         { "SystemDayBoardLeftDockTabCenterY", "自动模式按八看板队列计算位置；手动模式填写屏幕坐标 Y。" },
-        { "StartupIntroAnimationEnabled", "启动时右侧十一枚磁贴自屏幕外缘依次滑入并淡入，操作面板随后自下浮起，约 640 毫秒收尾。动画只改分层窗口的呈现落点与整窗透明度，不重绘任何内容，因此不额外增加启动耗时；关掉就是所有表面同时出现。" },
+        { "StartupIntroAnimationEnabled", "启动时右侧十一枚磁贴自屏幕外缘依次滑入并淡入，约 640 毫秒收尾。动画只改分层窗口的呈现落点与整窗透明度，不重绘任何内容，因此不额外增加启动耗时；关掉就是所有表面同时出现。" },
         { "SystemDayBoardSmoothingEnabled", "把系统日记看板里的曲线改成滑动平均后再画，噪声小、趋势更好读，代价是真实尖峰会被压平。只影响画线：摘要、图例里的当前值和峰值读数始终来自原始采样。看板底部的「平滑」按钮切换的就是这一项。" },
         { "SystemDayBoardAutoHideSeconds", "范围 0-600 秒；0 表示展开后不自动收回。" },
         { "CaptionsBoardLeftDockTabCenterY", "自动模式按八看板队列计算位置；手动模式填写屏幕坐标 Y。" },
@@ -4854,9 +4854,9 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "AlertCodexTaskEnabled", "控制 Codex 任务待处理数量、强调色和提醒文本；任务监控仍继续。" },
         { "HotkeyToggleAllWindows", "格式如 Ctrl+Alt+H；至少包含一个修饰键，留空表示不绑定。" },
         { "HotkeyOpenSettings", "从任意应用打开设置窗口；格式如 Ctrl+Alt+S。" },
-        { "OperationBackgroundTransparencyPercent", "影响左下角操作面板背景透明度。" },
+        { "OperationBackgroundTransparencyPercent", "影响中央星盘背景透明度。" },
         { "OperationPrimaryPanelMode", "自动模式会按 SeelenUI 运行态在 Windows 按钮和内存饼图之间切换；隐藏会让小按钮移到最左侧。" },
-        { "OperationButtonSize", "左下角操作面板按钮的逻辑像素大小。" },
+        { "OperationButtonSize", "中央星盘按钮的逻辑像素大小。" },
         { "OperationWindowsButtonEnabled", "SeelenUI 未运行时会自动隐藏；关闭后始终不显示左侧 Windows 按钮。" },
         { "OperationMemoryPieEnabled", "左侧 Windows 按钮隐藏时显示物理、虚拟和前台程序内存占用饼图。" },
         { "WinDRecoveryPulseEnabled", "按 Win+D 后延迟拉前本程序和 SeelenUI。" }

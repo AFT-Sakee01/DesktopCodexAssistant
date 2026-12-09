@@ -89,6 +89,7 @@ internal sealed partial class OperationForm
             (enabled) => enabled,
             (propertyName, enabled, notify) => enabled))
         {
+            form.SetRadialDialExpandedForSample(true);
             form.SetLayerScale(2.0f);
             form.MaximumSize = new Size(4000, 4000);
             form.Size = form.GetDesiredSize();

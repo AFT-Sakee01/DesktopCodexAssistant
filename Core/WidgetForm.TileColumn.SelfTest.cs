@@ -73,6 +73,9 @@ internal sealed partial class WidgetForm
                     "WidgetForm.hiddenForFullscreen must stay false when policy allows tiles; it gates timers, sampling and the shared interaction tick.");
             }
 
+            if (form.operationForm.Visible || NativeMethods.IsWindowVisible(form.operationForm.Handle))
+                throw new InvalidOperationException("Startup or settings refresh exposed a collapsed dial.");
+            form.operationForm.OpenRadialMenu();
             if (!form.ToggleSideSurfacesFromOperationPanel())
             {
                 throw new InvalidOperationException("Operation double-click host action must enter physical side-surface hide state.");
@@ -200,10 +203,10 @@ internal sealed partial class WidgetForm
             }
 
             form.operationForm.SetHiddenForFullscreen(false);
-            if (!form.operationForm.Visible)
+            if (form.operationForm.Visible)
             {
                 throw new InvalidOperationException(
-                    "Clearing the final Operation visibility source must restore the window after burn-in ends.");
+                    "Clearing the final visibility source must leave the dismissed dial hidden.");
             }
 
             form.Close();

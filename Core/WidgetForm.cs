@@ -196,6 +196,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         this.applicationWindowEventTimer.Interval = ApplicationWindowEventBatchIntervalMs;
         this.applicationWindowEventTimer.Tick += OnApplicationWindowEventTimerTick;
         this.winDWatcher = new GlobalWinDWatcher();
+        this.winDWatcher.DcaHeld += OnDcaHeld;
         this.winDWatcher.WinDPressed += OnGlobalWinDPressed;
 
         this.SetStyle(
@@ -295,7 +296,8 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
             delegate(bool enabled) { return SetCodexQuotaPlanFromOperationPanel(enabled); },
             delegate(string propertyName, bool enabled, bool notify) { return SetBooleanSettingFromOperationPanel(propertyName, enabled, notify); },
             PersistGuardStateFromOperationPanel);
-        this.operationForm.Show(this);
+        this.operationForm.Owner = this;
+        this.operationForm.ApplyRuntimeSettings(this.CurrentSettings);
         Program.LogInfo("Child lifecycle profile. Radar=" + radarMs +
             "ms, PowerThermal=" + (powerMs - radarMs) +
             "ms, Translator=" + (translatorMs - powerMs) +
@@ -408,7 +410,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         // and board provider is connected; otherwise a cold start has no later creation path.
         ApplyMetricTilePresentation();
         ApplyCenterClockPresentation();
-        // 入场必须在磁贴与操作面板都已显示之后起步：此时它们已定位、已渲染，
+        // 入场必须在磁贴与中央时钟都已定位之后起步：此时它们已定位、已渲染，
         // 动画只需要改呈现落点与 alpha，不会再触发内容重绘。
         StartStartupIntro();
     }
@@ -952,6 +954,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         this.winDRecoveryTimer.Stop();
         this.winDRecoveryTimer.Tick -= OnWinDRecoveryTimerTick;
         this.winDRecoveryTimer.Dispose();
+        this.winDWatcher.DcaHeld -= OnDcaHeld;
         this.winDWatcher.WinDPressed -= OnGlobalWinDPressed;
         this.winDWatcher.Dispose();
         this.timer.Stop();
@@ -1331,6 +1334,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
 
     private void PrepareForDisplayInactive(string reason)
     {
+        this.winDWatcher.ResetChord();
         ResetBurnInProtectionActivity(DateTime.UtcNow);
         ResetDisplayRenderResources();
 
@@ -1526,17 +1530,22 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         }
 
         this.winDRecoveryTimer.Stop();
-        if (!this.CurrentSettings.WinDRecoveryPulseEnabled)
-        {
-            this.winDWatcher.Stop();
-            return;
-        }
+        // The same passive hook serves D+C+A even when Win+D recovery is disabled.
 
         int errorCode;
         if (!this.winDWatcher.Start(out errorCode) && !this.winDWatcherStartFailureLogged)
         {
             this.winDWatcherStartFailureLogged = true;
-            Program.LogInfo("Win+D recovery watcher failed to start. Win32Error=" + errorCode.ToString(CultureInfo.InvariantCulture));
+            Program.LogInfo("Global DCA / Win+D watcher failed to start. Win32Error=" + errorCode.ToString(CultureInfo.InvariantCulture));
+        }
+    }
+
+    private void OnDcaHeld(object sender, EventArgs e)
+    {
+        if (!this.formClosing && !this.globalLayoutEditActive && this.operationForm != null && !this.operationForm.IsDisposed)
+        {
+            ResetBurnInProtectionActivity(DateTime.UtcNow);
+            this.operationForm.OpenRadialMenu();
         }
     }
 
@@ -3312,7 +3321,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         bool operationVisibilityChanged = false;
         if (this.operationForm != null && !this.operationForm.IsDisposed)
         {
-            // Operation is the brightest persistent surface. Both protection levels physically hide
+            // Both protection levels dismiss the on-demand dial and physically hide
             // it; the independent flag prevents a fullscreen/manual-visibility update from reviving
             // it until the shared burn-in state returns to Normal.
             operationVisibilityChanged = this.operationForm.SetHiddenForBurnIn(
