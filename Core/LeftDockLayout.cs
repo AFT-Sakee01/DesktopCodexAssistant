@@ -71,7 +71,8 @@ internal static class LeftDockLayout
         EdgeDockTabRole.SystemDay,
         EdgeDockTabRole.Captions,
         EdgeDockTabRole.Errors,
-        EdgeDockTabRole.Calendar
+        EdgeDockTabRole.Calendar,
+        EdgeDockTabRole.WslGit
     };
 
     public static Rectangle ResolveWorkArea(WidgetSettings settings)
@@ -99,6 +100,8 @@ internal static class LeftDockLayout
                 return settings.CaptionsBoardTransparencyOverridePercent;
             case EdgeDockTabRole.Calendar:
                 return settings.CalendarBoardTransparencyOverridePercent;
+            case EdgeDockTabRole.WslGit:
+                return settings.WslGitBoardTransparencyOverridePercent;
             default:
                 return settings.SpecBoardTransparencyOverridePercent;
         }
@@ -124,6 +127,8 @@ internal static class LeftDockLayout
                 return settings.CaptionsBoardScaleOverridePercent;
             case EdgeDockTabRole.Calendar:
                 return settings.CalendarBoardScaleOverridePercent;
+            case EdgeDockTabRole.WslGit:
+                return settings.WslGitBoardScaleOverridePercent;
             default:
                 return settings.SpecBoardScaleOverridePercent;
         }
@@ -270,6 +275,7 @@ internal static class LeftDockLayout
             case EdgeDockTabRole.Errors: return "ERRORS 故障";
             case EdgeDockTabRole.Captions: return "字幕 Captions";
             case EdgeDockTabRole.Calendar: return "日历 Calendar";
+            case EdgeDockTabRole.WslGit: return "WSL & GIT";
             default: return role.ToString();
         }
     }
@@ -314,6 +320,7 @@ internal static class LeftDockLayout
             settings.CaptionsBoardScaleOverridePercent = scales[g];
             settings.SystemDayBoardScaleOverridePercent = scales[h];
             settings.CalendarBoardScaleOverridePercent = scales[i9];
+            settings.WslGitBoardScaleOverridePercent = scales[(a + i9) % scales.Length];
             Rectangle[] bounds = ResolveAutoTabBounds(settings, workArea, 1.0f);
             for (int i = 0; i < bounds.Length; i++)
             {
@@ -337,11 +344,11 @@ internal static class LeftDockLayout
         constrained.CaptionsBoardScaleOverridePercent = 200;
         constrained.ErrorsBoardScaleOverridePercent = 200;
         constrained.CalendarBoardScaleOverridePercent = 200;
-        // Height chosen so the nine 200%-scaled 30-logical-tall tabs (60px each = 540px body) leave
-        // exactly 80px of whitespace across the eight gaps between them (10px/gap at 100% spacing).
-        Rectangle gapLimitedWorkArea = new Rectangle(0, 0, 800, 620);
+        constrained.WslGitBoardScaleOverridePercent = 200;
+        // Ten 60px tabs plus nine 10px gaps at full distribution.
+        Rectangle gapLimitedWorkArea = new Rectangle(0, 0, 800, 690);
         Rectangle[] gapLimited = ResolveAutoTabBounds(constrained, gapLimitedWorkArea, 1.0f);
-        if (gapLimited.Length != 9 || gapLimited[0].Top != gapLimitedWorkArea.Top ||
+        if (gapLimited.Length != 10 || gapLimited[0].Top != gapLimitedWorkArea.Top ||
             gapLimited[gapLimited.Length - 1].Bottom != gapLimitedWorkArea.Bottom ||
             gapLimited[1].Top - gapLimited[0].Bottom != 10)
         {
@@ -377,10 +384,10 @@ internal static class LeftDockLayout
         int compactWhitespace = EdgeColumnSpacing.ResolveDistributedWhitespacePixels(
             arranged.LeftDockButtonGapPixels,
             workArea.Height - compactBodyHeight);
-        // arranged.LeftDockButtonOrder only lists six roles; Captions/Errors/Calendar are not in that
+        // arranged.LeftDockButtonOrder only lists six roles; Captions/Errors/Calendar/WslGit are not in that
         // explicit order but remain enabled, so ResolveEnabledQueue appends them after it -- the same
         // fallback that silently drops the retired CodexTask id from a pre-merge saved order.
-        if (compact.Length != 9 || compactRoles.Length != 9 ||
+        if (compact.Length != 10 || compactRoles.Length != 10 ||
             compactRoles[0] != EdgeDockTabRole.SystemDay ||
             compactRoles[1] != EdgeDockTabRole.ResetSpeed ||
             compactRoles[2] != EdgeDockTabRole.CodexIq ||
@@ -390,17 +397,14 @@ internal static class LeftDockLayout
             compactRoles[6] != EdgeDockTabRole.Captions ||
             compactRoles[7] != EdgeDockTabRole.Errors ||
             compactRoles[8] != EdgeDockTabRole.Calendar ||
-            compact[1].Top - compact[0].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 0, 8) ||
-            compact[2].Top - compact[1].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 1, 8) ||
-            compact[3].Top - compact[2].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 2, 8) ||
-            compact[4].Top - compact[3].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 3, 8) ||
-            compact[5].Top - compact[4].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 4, 8) ||
-            compact[6].Top - compact[5].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 5, 8) ||
-            compact[7].Top - compact[6].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 6, 8) ||
-            compact[8].Top - compact[7].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, 7, 8))
+            compactRoles[9] != EdgeDockTabRole.WslGit)
         {
-            throw new InvalidOperationException("Left dock nine-role custom order or percentage spacing self-test failed.");
+            throw new InvalidOperationException("Left dock ten-role custom order or percentage spacing self-test failed.");
         }
+
+        for (int i = 1; i < compact.Length; i++)
+            if (compact[i].Top - compact[i - 1].Bottom != EdgeColumnSpacing.ResolveGapAfterIndex(compactWhitespace, i - 1, compact.Length - 1))
+                throw new InvalidOperationException("Left dock gap distribution failed.");
 
         arranged.LeftDockButtonGapPixels = 0;
         Rectangle[] adjacent = ResolveAutoTabBounds(arranged, workArea, 1.0f);
@@ -604,6 +608,7 @@ internal static class LeftDockLayout
 
         if (role == EdgeDockTabRole.Errors) return settings.ErrorsBoardLeftDockEnabled;
         if (role == EdgeDockTabRole.Calendar) return settings.CalendarBoardLeftDockEnabled;
+        if (role == EdgeDockTabRole.WslGit) return settings.WslGitBoardLeftDockEnabled;
         return role == EdgeDockTabRole.Network ||
             role == EdgeDockTabRole.SpecBoard ||
             role == EdgeDockTabRole.Guard ||
@@ -778,6 +783,8 @@ internal static class LeftDockLayout
                 return settings.CaptionsBoardLeftDockTabCenterY;
             case EdgeDockTabRole.Calendar:
                 return settings.CalendarBoardLeftDockTabCenterY;
+            case EdgeDockTabRole.WslGit:
+                return settings.WslGitBoardLeftDockTabCenterY;
             default:
                 return settings.SpecBoardLeftDockTabCenterY;
         }

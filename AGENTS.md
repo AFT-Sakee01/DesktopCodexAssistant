@@ -2,7 +2,7 @@
 
 Inherit `C:\Users\GengH\.codex\AGENTS.md`; keep only project constraints here. Documentation rules and owner map: `Docs/AGENTS.md`.
 
-Current version: `2.0.1.33`
+Current version: `2.0.1.34`
 
 ## Workflow
 
@@ -16,7 +16,7 @@ Current version: `2.0.1.33`
 - ASUS UX3407N / UX3607O dedicated Windows on Arm edition, not a generic hardware monitor. Build/test ARM64; compile, publish or validate x64 only on explicit request. Generic power/thermal fallbacks must not replace device-family calibration.
 - Preserve identity `Desktop Codex Assistant UX3407N/UX3607O`, executable `DesktopCodexAssistant.exe`; persist runtime data only under `%LOCALAPPDATA%\DesktopCodexAssistant`, never beside the executable.
 - Legacy Dock, Launchpad, top bar and Direct2D remain disabled; do not restore or depend on them. This does not disable the current edge dock tabs/boards.
-- Only visible surfaces: 13 independent right-edge `MetricTileForm` tiles; 9 left-edge dock tabs/boards (Network, Workbench, GUARD, Codex IQ, Reset / Speed, System Day, 字幕/Captions, ERRORS, 日历/Calendar); `OperationForm`; on-demand Settings; `CaptionOverlayForm`; the centre widget section (`CenterClockWidgetForm`). Operation opens centered on its target display after holding D+C+A for two seconds. Only the 13 tiles and 9 tabs are layout-editable (22 items); boards, Settings, centre widgets and hidden forms are excluded.
+- Only visible surfaces: 13 independent right-edge `MetricTileForm` tiles; 10 left-edge dock tabs/boards (Network, Workbench, GUARD, Codex IQ, Reset / Speed, System Day, 字幕/Captions, ERRORS, 日历/Calendar, WSL & GIT); `OperationForm`; on-demand Settings; `CaptionOverlayForm`; the centre widget section (`CenterClockWidgetForm`). Operation opens centered on its target display after holding D+C+A for two seconds. Only the 13 tiles and 10 tabs are layout-editable (23 items); boards, Settings, centre widgets and hidden forms are excluded.
 - Two surfaces live outside the tile/dock model, both click-through with no input, dock queue or layout slot: `CaptionOverlayForm`, visible only while the translator produces captions; and the centre widget section, a third module kind independent of the right tiles and the left dock. Its only member is `CenterClockWidgetForm`, centred on the main display, owning no data source and starting no I/O. Owner: `Docs/Fable5-CenterWidgets-Architecture.md`.
 - Centre widgets default to the desktop layer (non-topmost, bottom of the z-order) so application windows cover them without any window tracking. Do not enable cross-process object events or add polling on their behalf; topmost is an explicit per-widget setting.
 - `NetworkMonitorForm` is Dock-only; Radar and Power/Thermal display in right tiles, Clean IP in Network. Removed `ClaudeRadarForm`/`ConnectionCheckForm` stay removed; retain official `ClaudeCodeUsageReader`/`ClaudeCodeUsageScheduler` quota and Clean IP readers through current owners.

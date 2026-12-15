@@ -108,6 +108,7 @@ internal static class CommandLineHelp
             "  --render-networkmonitor | --render-tilecolumn | --render-operation",
             "  --render-specboard | --render-specboardmanager | --render-guard",
             "  --render-resetspeedboard | --render-systemdayboard",
+            "  --render-wslgitboard [--out DIR] | --test-wslgit-live",
             string.Empty,
             "GUARD 文档: Docs\\Guard-CLI.md"
         });

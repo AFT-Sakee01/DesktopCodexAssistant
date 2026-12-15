@@ -1,24 +1,25 @@
 # Desktop Codex Assistant（UX3407N / UX3607O 专调版）
 
-适用版本：2.0.1.33
+适用版本：2.0.1.34
 
-A Windows-on-Arm desktop workspace for AI-assisted development: thirteen right-edge metric/quota tiles, nine left-edge dock tabs and boards, a centre widget section with a clock, an operation panel, and an on-demand settings window. Sampling and Radar coordination run in hidden owners. Tuned for ASUS UX3407N / UX3607O; ARM64 is the formal build target.
+A Windows-on-Arm desktop workspace for AI-assisted development: thirteen right-edge metric/quota tiles, ten left-edge dock tabs and boards, a centre widget section with a clock, an operation panel, and an on-demand settings window. Sampling and Radar coordination run in hidden owners. Tuned for ASUS UX3407N / UX3607O; ARM64 is the formal build target.
 
-本程序把 AI 辅助开发时最常盯的信息固定到桌面两侧：右侧 13 个独立指标方块，左侧 9 个停靠标签/看板，屏幕中央一个独立的小组件板块（目前是一枚时钟），另有操作面板与按需打开的设置窗口。`WidgetForm` 只做隐藏协调，`CodexRadarForm` 与 `PowerThermalForm` 只做永久 headless 数据所有者；它们不再作为可见窗口。整个项目由 AI 编写与维护——OpenAI Codex 主创，Anthropic Claude（Opus / Fable）参与功能开发、审查与修复。
+本程序把 AI 辅助开发时最常盯的信息固定到桌面两侧：右侧 13 个独立指标方块，左侧 10 个停靠标签/看板，屏幕中央一个独立的小组件板块（目前是一枚时钟），另有操作面板与按需打开的设置窗口。`WidgetForm` 只做隐藏协调，`CodexRadarForm` 与 `PowerThermalForm` 只做永久 headless 数据所有者；它们不再作为可见窗口。整个项目由 AI 编写与维护——OpenAI Codex 主创，Anthropic Claude（Opus / Fable）参与功能开发、审查与修复。
 
 ## 运行表面与数据所有者
 
 | 类别 | 当前内容 |
 |---|---|
 | 右侧 13 个方块 | CPU、MEM、DISK、NET、GPU、NPU、PWR、GUARD、Codex 额度、Claude 额度、DeepSeek 余额、Antigravity Gemini 额度、Antigravity GPT/CLD 额度；每项是独立 `MetricTileForm`；悬停详情共用一套栅格——左上标签与主数值、右上限定语、右侧唯一结论、全宽曲线、底部脚注条承载次要数值与图例、最下一条纯色带，文字一律不压在曲线或色带上；MEM 展示物理占用与绿/黄/红三态压力，NET 以上下两条横向通道显示蓝色下行与红色上行，每行从左到右依次是方向、放大的实时位速率和最近五个样本的微脉冲，不再用圆环伪装链路占比；PWR 保持电量外圈，功率数字锚定环的几何中心，小号 `W` 独立放在数字下方的环内留白区，展开后以电量主数值、锚在曲线峰值上的功率标记、续航结论和一条脚注条呈现近 24 小时状态，PWR 只读显示充电目标，手动暂停与恢复入口位于 GUARD 看板和操作盘 |
-| 左侧 9 个停靠位 | Network、Workbench、GUARD、Codex IQ、重置与速蹬、系统日记、字幕、ERRORS、日历；常驻 tab 与展开 board 组成一套停靠拓扑 |
+| 左侧 10 个停靠位 | Network、Workbench、GUARD、Codex IQ、重置与速蹬、系统日记、字幕、ERRORS、日历、WSL & GIT；常驻 tab 与展开 board 组成一套停靠拓扑 |
 | 重置与速蹬看板 | 展示 Codex 最近 7 天周额度余量、自然/硬/重置卡事件、速蹬窗口倒计时、重置卡余量与最近到期时间，并在近期重置右半区显示 Codex Radar 的“发重置卡/硬重置”状态和说明；官网当前发布的“已确认重置”也进入同一事件投影；只读 Radar owner 的缓存投影 |
 | 系统日记看板 | 用统一时间轴查看今天、最近 24 小时或最近一周的工作/空闲/睡眠、性能峰值、电量红升青降、功耗、预计充满/耗尽时间与命名热区；顶部摘要卡以放大的标题、主数值和说明字号突出当天概况，完整相关样本按日保存在本机 JSONL |
 | Network 看板 | 接口、DNS、公网连通性、GFW、云服务、PathPing、固定 Ping，以及共享 Clean IP 出口画像；只以 Dock 形态展示 |
 | Operation | 同时按住键盘 D、C、A 两秒，星盘在目标显示器正中央展开。点选分类查看同心圆子菜单，单击圆心关闭，双击圆心切换两侧窗格。 |
 | 中央小组件 | 独立于左右两列的第三种模块，目前只有一枚时钟，位于主显示器正中，可选七种样式：刻度带（默认，时间下方一条流过的分钟刻度尺）、地平线、轻重、天文环、东方、镂空，以及最初的紧凑版「经典」；无底板、点击穿透、不进入布局编辑，全部参与防烧屏的变暗与像素位移。按系统时间的整秒边界对齐触发，不累积漂移；默认待在桌面层，被应用窗口自然盖住，可在设置里改为置顶。见 [Fable5-CenterWidgets-Architecture.md](Docs/Fable5-CenterWidgets-Architecture.md) |
-| Settings | Win11 风格设置窗口，按需显示；全局布局编辑只编辑上述 13 个方块、9 个 tab，共 22 项 |
+| Settings | Win11 风格设置窗口，按需显示；全局布局编辑只编辑上述 13 个方块、10 个 tab，共 23 项 |
 | ERRORS 故障看板 | 本程序状态、程序异常和 Windows 系统事件的缓存快照，支持分区翻页和一键复制全部异常；采集与隐私边界见 [ErrorsBoard-Architecture.md](Docs/ErrorsBoard-Architecture.md) |
+| WSL & GIT | 悬停查看运行中的 WSL、Podman 应用和 Git 分支。点“配置仓库”填写多个 WSL 本地路径，在看板内用箭头切换。见 [WSL & GIT 看板](Docs/WslGitBoard-Architecture.md) |
 | 日历看板 | 只读日程，时间轴与月历两种视图互切；可选接入 Google / Microsoft 的 ICS 私密订阅链接（在设置中粘贴），并把夜间时段、GUARD 定时与额度重置时刻叠在同一条轴上；链路与隐私边界见 [CalendarBoard-Architecture.md](Docs/CalendarBoard-Architecture.md) |
 | 隐藏协调与采样 | `WidgetForm` 是隐藏宿主；`CodexRadarForm` 维护 Codex 公共 Radar 与 Codex/Claude 官方额度/服务状态，`PowerThermalForm` 维护功耗/温度；可见表面只读缓存快照 |
 
@@ -55,7 +56,8 @@ DesktopCodexAssistant.exe --stop   # 停止正在运行的实例
 | 帮助 | `help` / `--help` / `-h` / `/?`：显示全局入口；`--guard help` / `--guard --help`：显示 GUARD 命令、退出码与自动化检查要点；均不要求常驻实例运行 |
 | 运行模式 | `--desktop-parent` / `--workerw`（桌面宿主层）、`--night-proof`、`--restart-after-pid <pid>` |
 | 自检 | `--test`、`--test-logger`、`--test-layout`、`--test-settings-bindings`、`--test-display-recovery`、`--test-operation-panel`、`--test-errorsboard-live`（只读本机事件/进程并验证临时元数据）、`--test-codex-task-monitor`、`--test-specboard-manager`、`--test-settings-open-close [--iterations N]`、`--test-radar-display-lifecycle [--iterations N]` |
-| 渲染采样（离屏出 PNG） | `--render-networkmonitor` / `--render-operation` / `--render-tilecolumn` / `--render-resetspeedboard` / `--render-systemdayboard` / `--render-errorsboard` / `--render-calendarboard` / `--render-centerclock`，以及带模式参数的 `--render-specboard <sample|current>`、`--render-specboardmanager <sample|current>`、`--render-guard <sample|current>`；均支持 `--out <目录>` |
+| WSL 实机自检 | `--test-wslgit-live [--repo <WSL本地路径>]` |
+| 渲染采样（离屏出 PNG） | `--render-networkmonitor` / `--render-operation` / `--render-tilecolumn` / `--render-resetspeedboard` / `--render-systemdayboard` / `--render-errorsboard` / `--render-calendarboard` / `--render-wslgitboard` / `--render-centerclock`，以及带模式参数的 `--render-specboard <sample|current>`、`--render-specboardmanager <sample|current>`、`--render-guard <sample|current>`；均支持 `--out <目录>` |
 | 数据共享 | `--balances`：从正在运行的正式实例读取 Codex、Claude、DeepSeek 与 Antigravity 当前余额快照，stdout 输出单行 JSON；不刷新数据、不读取凭据 |
 | Antigravity 只读查询 | `--antigravity-quota`：直接读取正在运行的本机 Antigravity；不要求 DCA 驻留。返回两组 `five_hour` / `weekly` 窗口，未知数值为 `null`；成功退出 `0`，不可读取退出 `2`。`--test-antigravity-quota` 为离线自检。 |
 | GUARD 控制 | `--guard status`、`--guard sleep <on\|off>`、`--guard display <start [1..24]\|stop\|hours 1..24>`、`--guard power mode <saver\|balanced\|performance>`、`--guard power saver <on\|off>`、`--guard power schedule <start [1..24]\|stop>`：查询或控制正在运行实例的防睡眠、亮屏计时、小时预设、电源模式快速切换/定时锁定与省电模式强制开关，stdout 输出单行 JSON |
@@ -153,7 +155,7 @@ DesktopCodexAssistant.exe --guard power saver off
 - [机器可读接口索引](Docs/Interfaces/INTERFACE_INDEX.jsonl)
 - [机器可读功能索引](Docs/Indexes/FEATURE_INDEX.jsonl)
 
-当前可见拓扑以本页的“11 + 7 + Operation + Settings”为准；隐藏宿主与 headless owners 只提供协调和数据。Dock 启动器、Launchpad、顶栏与 Direct2D 工程不属于本产品范围。
+当前可见拓扑以本页的“13 + 10 + 中央时钟 + Operation + Settings”为准；隐藏宿主与 headless owners 只提供协调和数据。Dock 启动器、Launchpad、顶栏与 Direct2D 工程不属于本产品范围。
 
 历史设计快照（superseded，仅供追溯，不作为当前实现依据）：[旧数据源与缓存说明](Docs/Fable5-Data-Sources-And-Caching-Technical.md)、[旧多悬浮窗渲染规程](Docs/Fable5-Frontend-Rendering-Technical.md)、[旧 EvenRow 表盘说明](Docs/Claude-EvenRow-DialCard-Technical.md)。
 

@@ -1,6 +1,6 @@
 # 组件刷新规则
 
-适用版本：2.0.1.33
+适用版本：2.0.1.34
 
 本文是全项目刷新间隔、timer 所有权、手动刷新、网络事件、单飞、冷却和暂停恢复策略的唯一事实源。
 
@@ -61,7 +61,7 @@ DNS 检测：
 | 设置热加载 | `settings.ini` 由 `FileSystemWatcher` 与主 tick 的修改时间检查共同覆盖。 |
 | 设置额度提示 | 设置窗口可见时，`WidgetForm.PushMetricTileFeed` 用既有主 tick 的缓存 feed 调用 `Win11SettingsForm.UpdateQuotaReadings`；右侧全部隐藏时仍读取一次缓存供恢复提示。只在“有/无读数”状态变化时更新控件，不新建 timer、不触发查询、不持久化提示。关闭设置窗口后不分发。 |
 | 右侧 tiles | 13 个 `MetricTileForm` 只消费同一次 feed；方块和 hover expand 不自行采样。 |
-| 左侧 docks | 8 个 `EdgeDockTabForm` 复用各自既有 hover tick；展开 board 的业务刷新由 owner 管理。 |
+| 左侧 docks | 10 个 `EdgeDockTabForm` 复用各自既有 hover tick；展开 board 的业务刷新由 owner 管理。 |
 | 中央时钟 | `CenterClockWidgetForm.clockTimer` 是它唯一的 timer，不受 `PerformanceMode` 影响，也不挂在主控制 tick 上。不是固定间隔：每次 tick 后按 `ComputeDelayToNextBoundaryMs` 重新瞄准系统时间的下一个整秒（`CenterClockShowSeconds = false` 时为下一个整分钟）边界，另加 `TimerGuardMs = 2`；`EarlyFireToleranceMs = 20` 内的早到 tick 直接显示即将到来的值；最小间隔 `MinimumTimerIntervalMs = 15`。只在时钟可见时运行：关闭、全局隐藏、布局编辑和显示挂起都会停表。`SystemEvents.TimeChanged`、显示恢复和防烧屏级别变化各触发一次立即重算，不另建 timer。 |
 | 全屏 | 隐藏 visible tiles/tabs/boards/Operation；不停止 Radar/Power headless backend。 |
 | 显示恢复 | 首轮延迟 350 ms，最多 3 轮；后续重试 1500 ms。重枚举 work-area、重建 visible layered resources、重定位并强制刷新。 |
@@ -293,7 +293,7 @@ DNS 检测：
 | 预览 | 变更后 75 ms debounce 应用，避免每个控件事件直接写运行时。 |
 | 保存/取消 | 保存写 `settings.ini`；取消或异常关闭回滚打开时 baseline。 |
 | 全局热键 | 只有 hidden `WidgetForm` 注册；设置变更先注销再按规范化签名注册。 |
-| 全局布局 | 最多 22 项：9 个 left dock tabs、13 个 right tiles。board、Settings、hidden host、headless owners 和 hover expand 不进入清单。 |
+| 全局布局 | 最多 23 项：10 个 left dock tabs、13 个 right tiles。board、Settings、hidden host、headless owners 和 hover expand 不进入清单。 |
 | 显示器 | 保存 `Screen.DeviceName`；主显示/work-area 继续作为右 tile 基线。 |
 | Radar | 配置 Codex 数据 family/模型/源/周期、Codex 与 Claude 官方额度、DeepSeek DPAPI 凭据入口、服务与健康测试；不提供 Claude 社区模型/fallback 或 owner 可见几何。 |
 | Power compatibility | `PowerThermalIntegratedEnabled` UI 隐藏，只兼容旧设置。 |
@@ -310,7 +310,7 @@ GFW、Clean IP 和 Radar 随机测试的“立即刷新”递增对应 token；o
 3. visible surface 是否只读快照，且 hidden/headless 对象未进入绘制与交互 tick。
 4. 全屏与显示关闭是否区分：全屏只隐藏表面，显示/会话/挂起才暂停对应 backend。
 5. Network 是否仍为 Dock-only，Clean IP 是否仍由共享 reader 提供。
-6. 全局布局是否仍恰好 22 项。
+6. 全局布局是否仍恰好 23 项。
 7. 是否需要运行 `--test`、`--test-layout`、`--test-settings-bindings`、`--test-display-recovery`、`--test-radar-display-lifecycle`、`--test-operation-panel` 或对应 board render。
 
 ## Antigravity 本地额度刷新
@@ -334,6 +334,12 @@ WMI 枚举设置 3 秒超时，总端口探测预算 12 秒，最多 4 个进程
 | 元数据 | 有效后台批次完成后原子替换状态文件；构造窗口、构造 owner、绘制和 `GetSnapshot` 均不读写文件。 |
 
 数据契约与持久化白名单见 `Docs/ErrorsBoard-Architecture.md`。
+
+## WSL & GIT 刷新
+
+`WidgetForm` 在已有采样 tick 调用 `WslGitCollector.Tick`，只在看板展开时排队。首次展开、切换环境或仓库、手动刷新在下一 tick 请求读取。持续展开时每 15 秒一次，单飞期间不追加并发进程。看板每 500 ms 检查已发布快照，有更新才重绘。收起、持久隐藏、全屏、挂起和退出撤销当前代，过期结果不写回。
+
+运行列表限时 3.5 秒，Linux 脚本限时 9 秒，Windows 客户端等待上限 10.5 秒。两次 Podman 查询各限 2 秒，Git 状态限 3 秒，分支限 1 秒。投影与配置见 [WSL & GIT 看板](WslGitBoard-Architecture.md)。
 
 ## 日历订阅刷新
 

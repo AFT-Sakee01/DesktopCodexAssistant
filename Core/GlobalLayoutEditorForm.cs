@@ -339,6 +339,11 @@ internal sealed class GlobalLayoutEditorForm : Form
             role = EdgeDockTabRole.Calendar;
             return true;
         }
+        if (string.Equals(id, "WslGit", StringComparison.OrdinalIgnoreCase))
+        {
+            role = EdgeDockTabRole.WslGit;
+            return true;
+        }
 
         return false;
     }
@@ -365,6 +370,8 @@ internal sealed class GlobalLayoutEditorForm : Form
                 return "左侧 字幕";
             case EdgeDockTabRole.Calendar:
                 return "左侧 日历";
+            case EdgeDockTabRole.WslGit:
+                return "左侧 WSL & GIT";
             default:
                 return "左侧按钮";
         }
@@ -522,6 +529,9 @@ internal sealed class GlobalLayoutEditorForm : Form
                 break;
             case EdgeDockTabRole.Calendar:
                 settings.CalendarBoardLeftDockTabCenterY = centerY;
+                break;
+            case EdgeDockTabRole.WslGit:
+                settings.WslGitBoardLeftDockTabCenterY = centerY;
                 break;
         }
     }
@@ -778,6 +788,7 @@ internal sealed class GlobalLayoutEditorForm : Form
         edge.SystemDayBoardLeftDockEnabled = true;
         edge.CaptionsBoardLeftDockEnabled = true;
         edge.CalendarBoardLeftDockEnabled = true;
+        edge.WslGitBoardLeftDockEnabled = true;
         edge.LeftDockAutoArrangeEnabled = true;
         edge.RightTileAutoArrangeEnabled = true;
         edge.Normalize();
@@ -794,6 +805,7 @@ internal sealed class GlobalLayoutEditorForm : Form
             "LeftDockTab.Captions",
             "LeftDockTab.Errors",
             "LeftDockTab.Calendar",
+            "LeftDockTab.WslGit",
             "MetricTile.Cpu",
             "MetricTile.Memory",
             "MetricTile.Disk",
@@ -811,7 +823,7 @@ internal sealed class GlobalLayoutEditorForm : Form
         if (!HaveSameSurfaceIds(edgeIds, expectedIds))
         {
             throw new InvalidOperationException(
-                "Global layout editor must expose the exact canonical 22-surface plan: nine dock tabs, and thirteen tiles.");
+                "Global layout editor must expose the exact canonical 23-surface plan: ten dock tabs, and thirteen tiles.");
         }
 
         edge.VisibilityMode = WidgetVisibilityMode.HideWhenOverlapped;
@@ -837,7 +849,7 @@ internal sealed class GlobalLayoutEditorForm : Form
             throw new InvalidOperationException("Global layout editor manual left-tab coordinate self-test failed.");
         }
 
-        Console.WriteLine("Global layout editor surface policy: PASS structural filtering, 13 tiles, nine tabs, and group drag");
+        Console.WriteLine("Global layout editor surface policy: PASS structural filtering, 13 tiles, ten tabs, and group drag");
     }
 
     private static bool HaveSameSurfaceIds(List<string> a, List<string> b)

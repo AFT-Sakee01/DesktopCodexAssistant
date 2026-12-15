@@ -1,6 +1,6 @@
 # 性能采样、可见表面与运行时架构
 
-适用版本：2.0.1.31
+适用版本：2.0.1.34
 
 本文说明性能采样、隐藏宿主、headless 数据所有者、左右边缘可见表面、分层渲染、可见性、显示恢复与布局编辑的现行边界。
 
@@ -11,7 +11,7 @@
 | 区域 | 数量 | 表面 |
 | --- | ---: | --- |
 | 右侧方块列 | 13 | CPU、MEM、DISK、NET、GPU、NPU、PWR、GUARD、Codex 额度、Claude 额度、DeepSeek 余额、Antigravity Gemini 额度、Antigravity GPT/CLD 额度；每项是独立 `MetricTileForm` |
-| 左侧停靠列 | 9 | Network、Workbench、GUARD、Codex IQ、重置与速蹬、系统日记、字幕、ERRORS、日历的 tab；每个 tab 控制对应 board |
+| 左侧停靠列 | 10 | Network、Workbench、GUARD、Codex IQ、重置与速蹬、系统日记、字幕、ERRORS、日历、WSL & GIT 的 tab；每个 tab 控制对应 board |
 | 中央星盘 | 按需 | `OperationForm` |
 | 中央小组件 | 1 | `CenterClockWidgetForm`：主显示器正中的时钟，点击穿透，不参与边缘排列与布局编辑；版式、对时与层级见 `Fable5-CenterWidgets-Architecture.md` |
 | 设置 | 按需 | `Win11SettingsForm`，是任务栏和 Alt+Tab 中的普通设置窗口 |
@@ -135,15 +135,15 @@ Codex/CLD 展开详情保留各自绿色/黄色角色色与边框。周额度历
 
 “主显示器/主工作区”设置仍是右侧 tile 的布局基线。目标显示器断开时按设置决定回退到主显示器或保留上次工作区；这些设置不依赖隐藏宿主是否可见。
 
-## 6. 左侧 8 个停靠位
+## 6. 左侧 10 个停靠位
 
-固定角色顺序为：
+默认角色顺序如下。
 
 ```text
-Network, SpecBoard, Guard, CodexIq, ResetSpeed, SystemDay, Captions
+Network, SpecBoard, Guard, CodexIq, ResetSpeed, SystemDay, Captions, Errors, Calendar, WslGit
 ```
 
-`LeftDockLayout` 根据启用项、稳定顺序、真实 DPI 尺寸、0–100 分布间距和整组 Y 偏移计算 8 个 tab。分布值 0 时梯形按钮紧挨；100 时整列覆盖工作区完整高度；整数余数在 6 个间隔间均匀分摊，任意两个间隔最多相差 1 像素。`EdgeDockTabForm` 负责：
+`LeftDockLayout` 根据启用项、稳定顺序、真实 DPI 尺寸、0–100 分布间距和整组 Y 偏移计算最多 10 个 tab。分布值 0 时梯形按钮紧挨；100 时整列覆盖工作区完整高度；整数余数在可见项间隔间均匀分摊，任意两个间隔最多相差 1 像素。`EdgeDockTabForm` 负责：
 
 - 左缘绝对可达的梯形 tab。
 - 悬停展开与离开/外部点击收起。
@@ -151,11 +151,11 @@ Network, SpecBoard, Guard, CodexIq, ResetSpeed, SystemDay, Captions
 - 共享 120 ms 交互 tick，不建立全局 mouse hook。
 - `ApplyRuntimeOffsetWithPinnedX`：X 固定在工作区左缘，只允许整组 Y 微位移。
 
-展开 board 的 X 统一固定为 `workArea.Left + tab.Width`，因此七块 board 水平对齐。board 之间按产品规则互斥；后打开者收起其它 board。每个 board 仍拥有自己的数据和显示 tick，tab 不复制业务 reader。重置与速蹬看板只读取 `CodexRadarForm.BuildResetSpeedBoardSnapshot()` 的缓存投影；系统日记复用现有性能与 Power/Thermal 快照，细节见 `Docs/SystemDayBoard-Architecture.md`。
+展开 board 的 X 统一固定为 `workArea.Left + tab.Width`，因此十块 board 水平对齐。board 之间按产品规则互斥；后打开者收起其它 board。每个 board 仍拥有自己的数据和显示 tick，tab 不复制业务 reader。重置与速蹬看板只读取 `CodexRadarForm.BuildResetSpeedBoardSnapshot()` 的缓存投影；系统日记复用现有性能与 Power/Thermal 快照，细节见 `Docs/SystemDayBoard-Architecture.md`。
 
-七块 board 的底部操作轨统一从左缘（`S(10)`）开始、贴底边留 `S(10)`，行高统一为 `MeasureLineHeight(smallFont@S(8.4f), S(5))`（默认缩放下恰为 `S(16)`）：按钮按实测字体宽度加左右各 14 逻辑像素留白且不窄于 42，按钮间距为 4，状态区再留 5。Network、Spec Board、Codex Task 保留刷新、管理和视图切换；GUARD 使用设置（`Success` 绿）+ 关闭（`Danger` 红）两枚。System Day 是从左到右 标记（`Success` 绿）→ 关闭（`Danger` 红）→ 平滑开/关（`Accent`/`GlyphMuted`）→ 范围循环（”今天 → 24 小时 → 近一周”，`Success` 绿）四枚，关闭按用户要求排在第二个而不是行尾；标记会在共享图表当前时间处画一条红色虚线，线上方贴一个红色十六进制编号（`SystemDayBoardForm.marks`，board 本地内存态、不落盘、不参与快照，超过 `MaxMarks`(64) 先淘汰最旧的一条；落在当前所选范围之外的标记只是跳过不画，切换范围能找回）；四枚按钮宽度仍是固定字面量而非实测，因为 `GetMarkActionBounds`/`GetCloseBounds`/`GetSmoothingActionBounds`/`GetRangeActionBounds` 同时被 `OnMouseUp` 直接调用做命中测试，那里没有 `Graphics` 可供测量。Codex IQ 与重置/速蹬使用 cache-only 刷新（`Success` 绿）+ 关闭；Captions 是 翻译设置 → 启动/暂停翻译（主操作） → 关闭，三枚左对齐，GenieX/实时字幕两个服务状态芯片右对齐在同一行——原来贴在标题下方的整行服务状态已经并入这一行，不再单占一行。各 board 不再保留顶部重复关闭符号。
+采用底部操作轨的看板统一从左缘（`S(10)`）开始、贴底边留 `S(10)`，行高统一为 `MeasureLineHeight(smallFont@S(8.4f), S(5))`（默认缩放下恰为 `S(16)`）：按钮按实测字体宽度加左右各 14 逻辑像素留白且不窄于 42，按钮间距为 4，状态区再留 5。Network、Spec Board、Codex Task 保留刷新、管理和视图切换；GUARD 使用设置（`Success` 绿）+ 关闭（`Danger` 红）两枚。System Day 是从左到右 标记（`Success` 绿）→ 关闭（`Danger` 红）→ 平滑开/关（`Accent`/`GlyphMuted`）→ 范围循环（”今天 → 24 小时 → 近一周”，`Success` 绿）四枚，关闭按用户要求排在第二个而不是行尾；标记会在共享图表当前时间处画一条红色虚线，线上方贴一个红色十六进制编号（`SystemDayBoardForm.marks`，board 本地内存态、不落盘、不参与快照，超过 `MaxMarks`(64) 先淘汰最旧的一条；落在当前所选范围之外的标记只是跳过不画，切换范围能找回）；四枚按钮宽度仍是固定字面量而非实测，因为 `GetMarkActionBounds`/`GetCloseBounds`/`GetSmoothingActionBounds`/`GetRangeActionBounds` 同时被 `OnMouseUp` 直接调用做命中测试，那里没有 `Graphics` 可供测量。Codex IQ 与重置/速蹬使用 cache-only 刷新（`Success` 绿）+ 关闭；Captions 是 翻译设置 → 启动/暂停翻译（主操作） → 关闭，三枚左对齐，GenieX/实时字幕两个服务状态芯片右对齐在同一行——原来贴在标题下方的整行服务状态已经并入这一行，不再单占一行。WSL & GIT 的刷新、收起按钮在标题栏，配置入口位于底部，见 [WSL & GIT 看板](WslGitBoard-Architecture.md)。
 
-七块 board 共同采用提高后的可读性下限：标题、正文、辅助信息、图表标签和底栏分别按所在 board 的真实宽度分级放大；固定 648×400、Network 240×400、Spec 480×640、GUARD 640×800 与 Codex Task 300×400 样张必须保持无串栏。字号仍从窗口级 `UiFontCache` 取得，行高和按钮宽度按字体实测，长文本只在自己的矩形内省略；放大字号不改变 board footprint、命中区语义、数据 owner 或刷新周期。
+各看板共同采用提高后的可读性下限：标题、正文、辅助信息、图表标签和底栏分别按所在 board 的真实宽度分级放大；固定 648×400、Network 240×400、Spec 480×640、GUARD 640×800 与 Codex Task 300×400 样张必须保持无串栏。字号仍从窗口级 `UiFontCache` 取得，行高和按钮宽度按字体实测，长文本只在自己的矩形内省略；放大字号不改变 board footprint、命中区语义、数据 owner 或刷新周期。
 
 Network 是 Dock-only；其采样、PathPing、固定 Ping、Clean IP 和 board 缓存规则见 `Docs/NetworkMonitor-Architecture.md`。
 
@@ -172,7 +172,7 @@ AI 额度行没有数值时亮起黄色隐藏按钮及“暂无读数，可隐�
 
 单击圆心关闭星盘，双击切换两侧窗格的可见性。闲置收起和末端按钮行为沿用已有设置。启动和显示恢复后，星盘等待下次召出。隐藏的 Operation 继续协调左侧看板与 GUARD。
 
-`Win11SettingsForm` 按需创建，`ShowInTaskbar=true`。设置预览经 75 ms debounce 应用；保存写 `settings.ini`，取消或异常关闭恢复打开时 baseline。设置窗口不是 layered edge surface，不参加 burn-in，也不进入 22 项全局布局清单。布局与位置页的“两侧边缘平衡”分组是常驻的统一间距模式（`UnifiedColumnSpacingEnabled` / `UnifiedColumnSpacingPercent`，**默认开启**，取代了原来一次性的“侦测并对齐”按钮；2.0.0.85 曾以 schema 107 把它按当时的默认关闭写进 settings.ini，schema 108 专门把那一代文件翻开，因为已落盘的 `False` 会盖过新默认值）。开启后两列先同取统一百分比，占用高度较小的一列把自己的百分比单向抬高，直到整列高度最接近较大的一列；随后两列共用同一条中线。但百分比只能取整数，一档在常见工作区上就是十几像素的整列高度，较矮的一列落不到和较高的一列刚好等高（自检实测这个下限是 7 像素），所以最后一步直接解算像素级空白：整列高度 = 各成员高度之和 + 摊开的空白，成员高度之和正是百分比为 0 时的整列高度，所需空白因此是精确算术而非搜索；结果写进 `WidgetSettings.UnifiedLeftDockWhitespaceOverride` / `UnifiedRightTileWhitespaceOverride` 两个 internal 字段（不持久化、不进设置界面、不参与全量往返自检，每次 `ApplyUnifiedColumnSpacing` 重算并在方法开头清零），两列上下端因此精确落在同一像素。较高的一列始终严格使用统一百分比。**另外，两列必须共用同一个防烧屏盐**：每条表面默认各有各的盐，按 7 分钟一个时隙从 -3..+3 的位移表取值，两列会各自上下漂、相对差最大 6 像素且不断变化，间距解算得再准也会被它抵消。统一模式下两列都走 `BurnInProtection.ResolveEdgeColumnSalt` 取到同一个盐（113），一起漂；模式关闭时各自保留原盐（83 / 61）。该模式下 `LeftDockButtonGapPixels` / `RightTileButtonGapPixels` / `LeftDockGroupOffsetY` / `RightTileGroupOffsetY` 变成派生值并被写回 settings.ini，设置界面里这四个编辑器置灰，统一间距滑块反过来只在模式开启时可用；开启模式会一并打开左右自动排列。解算入口是 `SideColumnBalance.ApplyUnifiedColumnSpacing()`，调用点是 `WidgetSettings.LoadFromPath`、`WidgetForm.ApplyRuntimeSettings`、`WidgetForm.SaveSettings` 和 `Win11SettingsForm.ReadSettings`——即「一份设置开始生效」的每一处。**不要把它挪进 `Normalize()`**：`CreateDefaults()` 和各处纯钳位场景也走 `Normalize()`，在那里改写会让「默认值」不再是默认值，也会让 schema 90 以来「迁移必须保留既有间距」的约定失效。两列中任一侧处于手动摆位时该模式整体跳过，不会推翻用户存下来的逐项坐标。
+`Win11SettingsForm` 按需创建，`ShowInTaskbar=true`。设置预览经 75 ms debounce 应用；保存写 `settings.ini`，取消或异常关闭恢复打开时 baseline。设置窗口不是 layered edge surface，不参加 burn-in，也不进入 23 项全局布局清单。布局与位置页的“两侧边缘平衡”分组是常驻的统一间距模式（`UnifiedColumnSpacingEnabled` / `UnifiedColumnSpacingPercent`，**默认开启**，取代了原来一次性的“侦测并对齐”按钮；2.0.0.85 曾以 schema 107 把它按当时的默认关闭写进 settings.ini，schema 108 专门把那一代文件翻开，因为已落盘的 `False` 会盖过新默认值）。开启后两列先同取统一百分比，占用高度较小的一列把自己的百分比单向抬高，直到整列高度最接近较大的一列；随后两列共用同一条中线。但百分比只能取整数，一档在常见工作区上就是十几像素的整列高度，较矮的一列落不到和较高的一列刚好等高（自检实测这个下限是 7 像素），所以最后一步直接解算像素级空白：整列高度 = 各成员高度之和 + 摊开的空白，成员高度之和正是百分比为 0 时的整列高度，所需空白因此是精确算术而非搜索；结果写进 `WidgetSettings.UnifiedLeftDockWhitespaceOverride` / `UnifiedRightTileWhitespaceOverride` 两个 internal 字段（不持久化、不进设置界面、不参与全量往返自检，每次 `ApplyUnifiedColumnSpacing` 重算并在方法开头清零），两列上下端因此精确落在同一像素。较高的一列始终严格使用统一百分比。**另外，两列必须共用同一个防烧屏盐**：每条表面默认各有各的盐，按 7 分钟一个时隙从 -3..+3 的位移表取值，两列会各自上下漂、相对差最大 6 像素且不断变化，间距解算得再准也会被它抵消。统一模式下两列都走 `BurnInProtection.ResolveEdgeColumnSalt` 取到同一个盐（113），一起漂；模式关闭时各自保留原盐（83 / 61）。该模式下 `LeftDockButtonGapPixels` / `RightTileButtonGapPixels` / `LeftDockGroupOffsetY` / `RightTileGroupOffsetY` 变成派生值并被写回 settings.ini，设置界面里这四个编辑器置灰，统一间距滑块反过来只在模式开启时可用；开启模式会一并打开左右自动排列。解算入口是 `SideColumnBalance.ApplyUnifiedColumnSpacing()`，调用点是 `WidgetSettings.LoadFromPath`、`WidgetForm.ApplyRuntimeSettings`、`WidgetForm.SaveSettings` 和 `Win11SettingsForm.ReadSettings`——即「一份设置开始生效」的每一处。**不要把它挪进 `Normalize()`**：`CreateDefaults()` 和各处纯钳位场景也走 `Normalize()`，在那里改写会让「默认值」不再是默认值，也会让 schema 90 以来「迁移必须保留既有间距」的约定失效。两列中任一侧处于手动摆位时该模式整体跳过，不会推翻用户存下来的逐项坐标。
 
 ## 8. 性能模式
 
@@ -235,7 +235,7 @@ headless owners 不拥有展示缓冲。Codex/Power 的旧 renderer 已删除，
 ## 12. Burn-in、交互与 Z-order
 
 - 右侧 13 个 tile 在自动模式使用同一个列 salt 和 Y 偏移。
-- 左侧 9 个 tab 在自动模式使用同一个列 salt；X 始终钉住 work-area 左缘。
+- 左侧 10 个 tab 在自动模式使用同一个列 salt；X 始终钉住 work-area 左缘。
 - 展开 board 可以使用自己的 named salt，但固定相同展开 X。
 - 星盘圆心固定在目标显示器中央。
 - `WidgetForm` hidden host 只拥有两级空闲状态，不绘制防烧屏像素；headless owners 完全不参与。`OperationForm` 在一级或二级时都通过独立的 `hiddenForBurnIn` 可见性来源执行 `Hide()`，不绘制也不占用鼠标；再次长按组合键可在显示策略允许时重新打开。
@@ -249,7 +249,7 @@ TopMost 恢复只遍历当前可见 forms，保持组内顺序，并把本程序
 
 ## 13. 全局布局编辑
 
-`GlobalLayoutEditorForm.BuildEditableSurfaceIds()` 的规范集合恰好 22 项：
+`GlobalLayoutEditorForm.BuildEditableSurfaceIds()` 的规范集合恰好 23 项：
 
 ```text
 LeftDockTab.Network
@@ -261,6 +261,7 @@ LeftDockTab.SystemDay
 LeftDockTab.Captions
 LeftDockTab.Errors
 LeftDockTab.Calendar
+LeftDockTab.WslGit
 MetricTile.Cpu
 MetricTile.Memory
 MetricTile.Disk
@@ -276,11 +277,11 @@ MetricTile.AntigravityGeminiQuota
 MetricTile.AntigravityClaudeGptQuota
 ```
 
-进入编辑时，50% 黑色遮罩临时禁用环境隐藏，把这 22 个结构表面保持在遮罩上方。拖拽只修改位置、整列偏移或目标显示器；Enter 保存，Esc 恢复 baseline。
+进入编辑时，50% 黑色遮罩临时禁用环境隐藏，把这 23 个结构表面保持在遮罩上方。拖拽只修改位置、整列偏移或目标显示器；Enter 保存，Esc 恢复 baseline。
 
 不得加入：
 
-- 中央星盘和 9 个展开 board（由各自 tab 代表）。
+- 中央星盘和 10 个展开 board（由各自 tab 代表）。
 - `Win11SettingsForm`。
 - `WidgetForm` hidden host。
 - Radar/Power headless owners。
@@ -295,7 +296,7 @@ MetricTile.AntigravityClaudeGptQuota
 - Network 始终按 Dock 结构运行；旧浮动展示选项不能改变 topology。
 - Radar 设置控制 Codex 公共数据、Codex/Claude 官方额度、DeepSeek DPAPI 凭据入口、服务健康和测试；不包含 Claude 社区模型/fallback，也不控制 owner 可见性。
 - 主显示/work-area 设置继续作为右 tile 列基线；不能因为 hidden host 没有画面而删除。
-- 两级防烧屏的配色投影只作用于八个左 tab 与右侧 tile/expand；Operation 不参与配色而是在一级、二级均物理隐藏，board、Settings、hidden host 和 headless owners 不进入配色投影。
+- 两级防烧屏的配色投影只作用于十个左 tab 与右侧 tile/expand；Operation 不参与配色而是在一级、二级均物理隐藏，board、Settings、hidden host 和 headless owners 不进入配色投影。
 - schema 91 保留 `LeftDockButtonGapPixels` / `RightTileButtonGapPixels` 旧键名以兼容既有 `settings.ini`，但语义为 0–100 分布值；设置页左右两项都提供滑块与数字输入，既有 0–80 数值迁移时原样保留。schema 91 同时补齐 ResetSpeed 的 tab、透明度、缩放和自动收回设置。
 - schema 92 补齐 SystemDay 的 tab、透明度、缩放和自动收回设置；schema 93 把 DeepSeek 余额 tile 追加到既有右列顺序。
 - schema 94 退休 `OperationDoubleClickSpecialMenuEnabled`；旧键只作为迁移输入识别并在规范化保存时移除，双击行为不再可切回已删除的启动器。
@@ -331,7 +332,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-Arm64.ps1 -OutputPat
 .\_build\DesktopCodexAssistant-arm64-test.exe --test-operation-panel
 ```
 
-人工核对重点：右侧恰好 13 个独立 tile、左侧恰好 9 个 tab/board、Operation 正常、Settings 可从任务栏/Alt+Tab 返回、全局编辑恰好 22 项、Network 只有 Dock 展示，以及三个隐藏对象从未出现在桌面、任务栏、布局编辑器或渲染样张中。
+人工核对重点：右侧恰好 13 个独立 tile、左侧恰好 10 个 tab/board、Operation 正常、Settings 可从任务栏/Alt+Tab 返回、全局编辑恰好 23 项、Network 只有 Dock 展示，以及三个隐藏对象从未出现在桌面、任务栏、布局编辑器或渲染样张中。
 
 ## 9. 自检期的离屏呈现与启动期不露面
 

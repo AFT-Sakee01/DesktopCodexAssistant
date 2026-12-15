@@ -192,6 +192,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
         DisposeSystemDayBoardForm();
         DisposeCaptionsBoardForm();
         DisposeCalendarBoardForm();
+        DisposeWslGitBoardForm();
         if (Interlocked.CompareExchange(ref this.foregroundFpsReadRunning, 0, 0) == 0)
         {
             this.foregroundFpsReader.Dispose();
@@ -317,6 +318,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
         EnsureSystemDayBoardForm();
         EnsureCaptionsBoardForm();
         EnsureCalendarBoardForm();
+        EnsureWslGitBoardForm();
 
         RenderLayeredWindow();
     }
@@ -432,6 +434,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
         SetSystemDayBoardHiddenForFullscreen(hidden);
         SetCaptionsBoardHiddenForFullscreen(hidden);
         SetCalendarBoardHiddenForFullscreen(hidden);
+        SetWslGitBoardHiddenForFullscreen(hidden);
     }
 
     public void RecoverAfterDisplayResume()
@@ -450,6 +453,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
         RecoverSystemDayBoardAfterDisplayResume();
         RecoverCaptionsBoardAfterDisplayResume();
         RecoverCalendarBoardAfterDisplayResume();
+        RecoverWslGitBoardAfterDisplayResume();
 
         PositionOperationWindow();
         UpdateForegroundFpsTimer();
@@ -474,6 +478,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
         PrepareSystemDayBoardForDisplaySuspend();
         PrepareCaptionsBoardForDisplaySuspend();
         PrepareCalendarBoardForDisplaySuspend();
+        PrepareWslGitBoardForDisplaySuspend();
         ResetDisplayRenderResources();
     }
 

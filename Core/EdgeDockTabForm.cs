@@ -13,7 +13,8 @@ internal enum EdgeDockTabRole
     SystemDay,
     Captions,
     Errors,
-    Calendar
+    Calendar,
+    WslGit
 }
 
 // A 5x30 logical right-pointing trapezoid parked against the left screen edge. It is the only
@@ -153,6 +154,8 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
                 return DesignTokens.Colors.WarningDeep;
             case EdgeDockTabRole.Captions:
                 return DesignTokens.Colors.CaptionsAccent;
+            case EdgeDockTabRole.WslGit:
+                return DesignTokens.Colors.WslGitAccent;
             case EdgeDockTabRole.Calendar:
                 return DesignTokens.Colors.CalendarAccent;
             default:
@@ -604,7 +607,8 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
             BurnInProtection.SystemDayBoardSalt,
             BurnInProtection.CaptionsBoardSalt,
             BurnInProtection.ErrorsBoardSalt,
-            BurnInProtection.CalendarBoardSalt
+            BurnInProtection.CalendarBoardSalt,
+            BurnInProtection.WslGitBoardSalt
         };
         for (int i = 0; i < boardSalts.Length; i++)
         {
@@ -704,7 +708,7 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
             throw new InvalidOperationException("Left-dock board accent borders must stay as a clipped-safe 3px inner stroke.");
         }
 
-        Console.WriteLine("Edge dock tab: PASS 5x30 trapezoid arrow nine-role accents burn-in-gray-hover level2-inverted-arrow board-border-3px auto-slots-9 shared-pixel-shift");
+        Console.WriteLine("Edge dock tab: PASS 5x30 trapezoid arrow ten-role accents burn-in-gray-hover level2-inverted-arrow board-border-3px auto-slots-10 shared-pixel-shift");
     }
 
     internal static void RunDisplayLifecycleSelfTest()
@@ -720,7 +724,8 @@ internal sealed class EdgeDockTabForm : LayeredWidgetFormBase
             EdgeDockTabRole.SystemDay,
             EdgeDockTabRole.Captions,
             EdgeDockTabRole.Errors,
-            EdgeDockTabRole.Calendar
+            EdgeDockTabRole.Calendar,
+            EdgeDockTabRole.WslGit
         };
         for (int i = 0; i < roles.Length; i++)
         {

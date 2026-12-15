@@ -70,6 +70,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
     private bool chinaEgressOutsideConfirmed;
     private WidgetSettings savedSettings;
     private readonly ErrorsBoardCollector errorsCollector = new ErrorsBoardCollector();
+    private readonly WslGitCollector wslGitCollector = new WslGitCollector();
     private readonly CalendarAgendaCollector calendarCollector = new CalendarAgendaCollector();
     private PerfSnapshot snapshot;
     private int tickCount;
@@ -343,7 +344,21 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         this.operationForm.CalendarSnapshotProvider = this.calendarCollector.GetSnapshot;
         this.operationForm.CalendarRefreshRequested = this.calendarCollector.RequestRefresh;
         this.operationForm.CalendarCollectionVisibilityChanged = this.calendarCollector.SetVisible;
-        this.operationForm.CalendarSettingsWriter = PersistCalendarPreference;
+        this.operationForm.CalendarSettingsWriter = PersistBoardPreference;
+        this.operationForm.WslGitSource = this.wslGitCollector;
+        this.operationForm.ConfigureWslGit = delegate
+        {
+            OpenSettings();
+            var form = this.settingsForm as Win11SettingsForm;
+            if (form != null) form.FocusWslRepositories();
+        };
+        this.operationForm.SelectWslRepository = delegate(int number)
+        {
+            // Only switch among saved paths. Never commit an unrelated settings preview.
+            if (this.savedSettings == null || this.savedSettings.WslGitRepositories != this.CurrentSettings.WslGitRepositories)
+                return false;
+            return PersistBoardPreference(s => s.WslGitRepositoryNumber = number);
+        };
         this.operationForm.CodexIqSnapshotProvider = delegate
         {
             if (this.codexRadarForm == null || this.codexRadarForm.IsDisposed)
@@ -1010,6 +1025,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         }
 
         this.errorsCollector.Dispose();
+        this.wslGitCollector.Dispose();
         this.calendarCollector.Dispose();
         DisposeSystemDayHistory();
 
@@ -1799,6 +1815,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
                 return input;
             });
             this.calendarCollector.Tick(this.CurrentSettings);
+            this.wslGitCollector.Tick(this.CurrentSettings);
             UiHangWatchdog.MarkUiCheckpoint("widget.main_tick:metric_tiles");
             PushMetricTileFeed();
 
@@ -1957,10 +1974,10 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         Program.LogInfo("Settings saved.");
     }
 
-    // The calendar board owns exactly one persisted preference (its view mode). Route it through
+    // Route calendar view and WSL repository selection through
     // the committed settings the same way the guard panel does, so a board click cannot overwrite
     // fields the settings window changed since this host last applied them.
-    private bool PersistCalendarPreference(Action<WidgetSettings> mutate)
+    private bool PersistBoardPreference(Action<WidgetSettings> mutate)
     {
         if (mutate == null)
         {

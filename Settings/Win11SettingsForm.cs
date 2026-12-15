@@ -561,6 +561,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             new string[] { "重置与速蹬看板", "ResetSpeedBoardTransparencyOverridePercent", "ResetSpeedBoardScaleOverridePercent", "ResetSpeedBoardLeftDockTabCenterY", "ResetSpeedBoardAutoHideSeconds" },
             new string[] { "系统日记看板", "SystemDayBoardSmoothingEnabled", "SystemDayBoardTransparencyOverridePercent", "SystemDayBoardScaleOverridePercent", "SystemDayBoardLeftDockTabCenterY", "SystemDayBoardAutoHideSeconds" },
             new string[] { "字幕看板", "CaptionsBoardTransparencyOverridePercent", "CaptionsBoardScaleOverridePercent", "CaptionsBoardLeftDockTabCenterY", "CaptionsBoardAutoHideSeconds" },
+            new string[] { "WSL / Git 看板", "WslGitBoardLeftDockEnabled", "WslGitRepositories", "WslGitRepositoryNumber", "WslGitBoardTransparencyOverridePercent", "WslGitBoardScaleOverridePercent", "WslGitBoardLeftDockTabCenterY", "WslGitBoardAutoHideSeconds" },
             new string[] { "日历看板", "CalendarBoardLeftDockEnabled", "CalendarBoardViewMode", CalendarGoogleIcsCommandName, "CalendarGoogleIcsEnabled", CalendarMicrosoftIcsCommandName, "CalendarMicrosoftIcsEnabled", "CalendarRefreshMinutes", "CalendarInternalAgendaEnabled", "CalendarWeekStartsMonday", "CalendarBoardTransparencyOverridePercent", "CalendarBoardScaleOverridePercent", "CalendarBoardLeftDockTabCenterY", "CalendarBoardAutoHideSeconds" },
             new string[] { "!测试", "AlertTestEnabled" }
         });
@@ -1848,6 +1849,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             string.Equals(propertyName, "ResetSpeedBoardLeftDockTabCenterY", StringComparison.Ordinal) ||
             string.Equals(propertyName, "SystemDayBoardLeftDockTabCenterY", StringComparison.Ordinal) ||
             string.Equals(propertyName, "CaptionsBoardLeftDockTabCenterY", StringComparison.Ordinal) ||
+            string.Equals(propertyName, "WslGitBoardLeftDockTabCenterY", StringComparison.Ordinal) ||
             string.Equals(propertyName, "CalendarBoardLeftDockTabCenterY", StringComparison.Ordinal);
     }
 
@@ -2347,6 +2349,15 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
     {
         try
         {
+            string paths = (string)GetEditorValue(this.editors["WslGitRepositories"]);
+            if (!string.IsNullOrWhiteSpace(paths) &&
+                (paths.Split('|').Length > WslGitCollector.MaxRepositories ||
+                 Array.Exists(paths.Split('|'), p => string.IsNullOrEmpty(WslGitCollector.NormalizePaths(p)))))
+            {
+                FocusWslRepositories();
+                ShowStatus("请用 | 分隔最多 16 个 WSL 本地仓库路径，路径以 / 或 ~/ 开头。", SettingsStatusSeverity.Error);
+                return false;
+            }
             WidgetSettings settings = ReadSettings();
             if (this.owner != null)
             {
@@ -2834,6 +2845,12 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
     }
 
     // ── Search Filter ────────────────────────────────────────────────────
+    internal void FocusWslRepositories()
+    {
+        this.searchBox.Text = GetSettingTitle("WslGitRepositories");
+        this.editors["WslGitRepositories"].Control.Focus();
+    }
+
     private void ApplySearchFilter()
     {
         string query = (this.searchBox == null ? string.Empty : this.searchBox.Text ?? string.Empty).Trim();
@@ -3538,6 +3555,13 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             "CaptionsBoardAutoHideSeconds",
             "CaptionsBoardTransparencyOverridePercent",
             "CaptionsBoardScaleOverridePercent",
+            "WslGitBoardLeftDockEnabled",
+            "WslGitRepositories",
+            "WslGitRepositoryNumber",
+            "WslGitBoardTransparencyOverridePercent",
+            "WslGitBoardScaleOverridePercent",
+            "WslGitBoardLeftDockTabCenterY",
+            "WslGitBoardAutoHideSeconds",
             "CalendarBoardLeftDockEnabled",
             "CalendarBoardViewMode",
             "CalendarGoogleIcsEnabled",
@@ -3658,6 +3682,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
             "ResetSpeedBoardLeftDockTabCenterY",
             "SystemDayBoardLeftDockTabCenterY",
             "CaptionsBoardLeftDockTabCenterY",
+            "WslGitBoardLeftDockTabCenterY",
             "CalendarBoardLeftDockTabCenterY"
         };
         for (int i = 0; i < names.Length; i++)
@@ -4431,6 +4456,8 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "CodexIqBoardLeftDockTabCenterY", new NumericRange(WidgetSettings.AutoLeftDockTabCenterY, 1000000) },
         { "ErrorsBoardLeftDockTabCenterY", new NumericRange(WidgetSettings.AutoLeftDockTabCenterY, 1000000) },
         { "CalendarBoardLeftDockTabCenterY", new NumericRange(WidgetSettings.AutoLeftDockTabCenterY, 1000000) },
+        { "WslGitRepositoryNumber", new NumericRange(1, WslGitCollector.MaxRepositories) },
+        { "WslGitBoardLeftDockTabCenterY", new NumericRange(WidgetSettings.AutoLeftDockTabCenterY, 1000000) },
         { "CodexIqBoardAutoHideSeconds", new NumericRange(WidgetSettings.MinCodexIqBoardAutoHideSeconds, WidgetSettings.MaxCodexIqBoardAutoHideSeconds) },
         { "ErrorsScanIntervalSeconds", new NumericRange(30, 3600) },
         { "ErrorsWindowHours", new NumericRange(1, 168) },
@@ -4438,6 +4465,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "ErrorsDiskBurstGib", new NumericRange(1, 128) },
         { "ErrorsBoardAutoHideSeconds", new NumericRange(WidgetSettings.MinErrorsBoardAutoHideSeconds, WidgetSettings.MaxErrorsBoardAutoHideSeconds) },
         { "CalendarBoardAutoHideSeconds", new NumericRange(WidgetSettings.MinCalendarBoardAutoHideSeconds, WidgetSettings.MaxCalendarBoardAutoHideSeconds) },
+        { "WslGitBoardAutoHideSeconds", new NumericRange(WidgetSettings.MinWslGitBoardAutoHideSeconds, WidgetSettings.MaxWslGitBoardAutoHideSeconds) },
         { "CalendarRefreshMinutes", new NumericRange(WidgetSettings.MinCalendarRefreshMinutes, WidgetSettings.MaxCalendarRefreshMinutes) },
         { "ResetSpeedBoardLeftDockTabCenterY", new NumericRange(WidgetSettings.AutoLeftDockTabCenterY, 1000000) },
         { "ResetSpeedBoardAutoHideSeconds", new NumericRange(WidgetSettings.MinResetSpeedBoardAutoHideSeconds, WidgetSettings.MaxResetSpeedBoardAutoHideSeconds) },
@@ -4460,6 +4488,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "CodexIqBoardScaleOverridePercent", new NumericRange(WidgetSettings.MinWindowScaleOverridePercent, WidgetSettings.MaxWindowScaleOverridePercent) },
         { "ErrorsBoardScaleOverridePercent", new NumericRange(WidgetSettings.MinWindowScaleOverridePercent, WidgetSettings.MaxWindowScaleOverridePercent) },
         { "CalendarBoardScaleOverridePercent", new NumericRange(WidgetSettings.MinWindowScaleOverridePercent, WidgetSettings.MaxWindowScaleOverridePercent) },
+        { "WslGitBoardScaleOverridePercent", new NumericRange(WidgetSettings.MinWindowScaleOverridePercent, WidgetSettings.MaxWindowScaleOverridePercent) },
         { "ResetSpeedBoardScaleOverridePercent", new NumericRange(WidgetSettings.MinWindowScaleOverridePercent, WidgetSettings.MaxWindowScaleOverridePercent) },
         { "SystemDayBoardScaleOverridePercent", new NumericRange(WidgetSettings.MinWindowScaleOverridePercent, WidgetSettings.MaxWindowScaleOverridePercent) },
         { "CaptionsBoardScaleOverridePercent", new NumericRange(WidgetSettings.MinWindowScaleOverridePercent, WidgetSettings.MaxWindowScaleOverridePercent) },
@@ -4472,6 +4501,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "CodexIqBoardTransparencyOverridePercent", new NumericRange(WidgetSettings.MinWindowTransparencyOverridePercent, WidgetSettings.MaxWindowTransparencyOverridePercent) },
         { "ErrorsBoardTransparencyOverridePercent", new NumericRange(WidgetSettings.MinWindowTransparencyOverridePercent, WidgetSettings.MaxWindowTransparencyOverridePercent) },
         { "CalendarBoardTransparencyOverridePercent", new NumericRange(WidgetSettings.MinWindowTransparencyOverridePercent, WidgetSettings.MaxWindowTransparencyOverridePercent) },
+        { "WslGitBoardTransparencyOverridePercent", new NumericRange(WidgetSettings.MinWindowTransparencyOverridePercent, WidgetSettings.MaxWindowTransparencyOverridePercent) },
         { "ResetSpeedBoardTransparencyOverridePercent", new NumericRange(WidgetSettings.MinWindowTransparencyOverridePercent, WidgetSettings.MaxWindowTransparencyOverridePercent) },
         { "SystemDayBoardTransparencyOverridePercent", new NumericRange(WidgetSettings.MinWindowTransparencyOverridePercent, WidgetSettings.MaxWindowTransparencyOverridePercent) },
         { "CaptionsBoardTransparencyOverridePercent", new NumericRange(WidgetSettings.MinWindowTransparencyOverridePercent, WidgetSettings.MaxWindowTransparencyOverridePercent) },
@@ -4560,11 +4590,18 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "CodexIqBoardLeftDockTabCenterY", "Codex IQ 标签中心 Y" },
         { "ErrorsBoardLeftDockTabCenterY", "ERRORS 标签中心 Y" },
         { "CalendarBoardLeftDockTabCenterY", "日历标签中心 Y" },
+        { "WslGitBoardLeftDockTabCenterY", "WSL 标签中心 Y" },
         { "CalendarBoardLeftDockEnabled", "显示日历标签" },
+        { "WslGitRepositories", "WSL 仓库地址" },
+        { "WslGitRepositoryNumber", "当前仓库序号" },
+        { "WslGitBoardLeftDockEnabled", "显示 WSL 标签" },
         { "CalendarBoardViewMode", "默认视图" },
         { "CalendarBoardAutoHideSeconds", "日历自动收回秒数" },
+        { "WslGitBoardAutoHideSeconds", "WSL 自动收回秒数" },
         { "CalendarBoardScaleOverridePercent", "日历看板缩放覆盖" },
+        { "WslGitBoardScaleOverridePercent", "WSL 看板缩放覆盖" },
         { "CalendarBoardTransparencyOverridePercent", "日历看板整体透明度覆盖" },
+        { "WslGitBoardTransparencyOverridePercent", "WSL 看板整体透明度覆盖" },
         { "CalendarGoogleIcsEnabled", "读取 Google 日历" },
         { "CalendarMicrosoftIcsEnabled", "读取 Microsoft 日历" },
         { "CalendarRefreshMinutes", "日历刷新间隔（分钟）" },
@@ -4790,13 +4827,20 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         { "GuardBoardLeftDockTabCenterY", "自动模式按八看板队列计算位置；手动模式填写屏幕坐标 Y。" },
         { "GuardBoardAutoHideSeconds", "范围 0-600 秒；0 表示展开后不自动收回。" },
         { "CodexIqBoardLeftDockTabCenterY", "自动模式按八看板队列计算位置；手动模式填写屏幕坐标 Y。" },
-        { "ErrorsBoardLeftDockTabCenterY", "自动模式按九看板队列计算位置；手动模式填写屏幕坐标 Y。" },
-        { "CalendarBoardLeftDockTabCenterY", "自动模式按九看板队列计算位置；手动模式填写屏幕坐标 Y。" },
-        { "CalendarBoardLeftDockEnabled", "关闭后左缘不再出现日历标签，采集也随之停止；其余八个停靠位不受影响。" },
+        { "ErrorsBoardLeftDockTabCenterY", "自动模式按十看板队列计算位置；手动模式填写屏幕坐标 Y。" },
+        { "CalendarBoardLeftDockTabCenterY", "自动模式按十看板队列计算位置；手动模式填写屏幕坐标 Y。" },
+        { "WslGitBoardLeftDockTabCenterY", "自动模式按十看板队列计算位置；手动模式填写屏幕坐标 Y。" },
+        { "CalendarBoardLeftDockEnabled", "关闭后左缘不再出现日历标签，采集也随之停止；其余九个停靠位不受影响。" },
+        { "WslGitRepositories", "用 | 分隔最多 16 个可信本地路径，如 ~/src/app | /mnt/e/demo。留空读取程序所在仓库。请勿填写远程网址或凭据。" },
+        { "WslGitRepositoryNumber", "从 1 开始，也可在看板中切换。只改变查看目标。" },
+        { "WslGitBoardLeftDockEnabled", "关闭后左缘不再出现 WSL 标签，采集也随之停止；其余九个停靠位不受影响。" },
         { "CalendarBoardViewMode", "看板打开时的默认视图；在看板头部切换「时间轴 / 日历」会写回这一项。" },
         { "CalendarBoardAutoHideSeconds", "范围 0-600 秒；0 表示展开后不自动收回。" },
+        { "WslGitBoardAutoHideSeconds", "范围 0-600 秒；0 表示展开后不自动收回。" },
         { "CalendarBoardScaleOverridePercent", "−1 = 跟随全局分辨率兼容缩放；40–200 只覆盖日历看板及其停靠标签。" },
+        { "WslGitBoardScaleOverridePercent", "−1 = 跟随全局分辨率兼容缩放；40–200 只覆盖 WSL 看板及其停靠标签。" },
         { "CalendarBoardTransparencyOverridePercent", "−1 = 跟随全局整体透明度；0–90 只覆盖日历看板及其停靠标签。" },
+        { "WslGitBoardTransparencyOverridePercent", "−1 = 跟随全局整体透明度；0–90 只覆盖 WSL 看板及其停靠标签。" },
         { "CalendarGoogleIcsEnabled", "开启后按刷新间隔读取已保存的 Google 订阅链接；未粘贴链接时只显示提示，不发起请求。" },
         { "CalendarMicrosoftIcsEnabled", "开启后按刷新间隔读取已保存的 Outlook 发布链接；未粘贴链接时只显示提示，不发起请求。" },
         { "CalendarRefreshMinutes", "范围 5–240 分钟；只在看板展开时计时，连续失败会自动退避到最长 60 分钟。" },

@@ -72,7 +72,9 @@ internal static class Program
         }
 
         bool useDesktopParent = HasArg(args, "--desktop-parent") || HasArg(args, "--workerw");
-        LogInfo("Starting. Args=[" + string.Join(" ", args) + "], " + NativeMethods.DescribeProcessMachine());
+        // --repo is a private local path, including in isolated diagnostics.
+        string loggedArgs = HasArg(args, "--test-wslgit-live") ? "--test-wslgit-live" : string.Join(" ", args);
+        LogInfo("Starting. Args=[" + loggedArgs + "], " + NativeMethods.DescribeProcessMachine());
 
         if (HasArg(args, CtfmonRestartHelperArgument))
         {
@@ -189,6 +191,7 @@ internal static class Program
             return TestRadarDisplayLifecyclePolicy(args);
         }
 
+        if (HasArg(args, "--test-wslgit-live")) return WslGitCollector.RunLiveSelfTest(GetStringArg(args, "--repo"));
         if (HasArg(args, "--test-errorsboard-live")) return ErrorsBoardCollector.RunLiveSelfTest();
 
         if (HasArg(args, "--test-operation-panel"))
@@ -207,6 +210,7 @@ internal static class Program
         }
 
         if (HasArg(args, "--render-errorsboard")) return RenderErrorsBoardSamples(args);
+        if (HasArg(args, "--render-wslgitboard")) return RenderWslGitBoardSamples(args);
         if (HasArg(args, "--render-calendarboard")) return RenderCalendarBoardSamples(args);
 
         if (HasArg(args, "--render-operation"))
@@ -970,6 +974,7 @@ internal static class Program
             RunNamedSelfTest("SideColumnBalance", SideColumnBalance.RunSelfTest);
             RunNamedSelfTest("WidgetForm.TileColumnRuntime", WidgetForm.RunTileColumnRuntimeSelfTest);
             RunNamedSelfTest("TimingStats", TimingStats.RunSelfTest);
+            RunNamedSelfTest("WslGitCollector", WslGitCollector.RunSelfTest);
             RunNamedSelfTest("CalendarBoardSnapshot", CalendarBoardSnapshot.RunSelfTest);
             RunNamedSelfTest("IcsCalendarParser", IcsCalendarParser.RunSelfTest);
             RunNamedSelfTest("CalendarAgendaCollector", CalendarAgendaCollector.RunSelfTest);
@@ -1285,6 +1290,32 @@ internal static class Program
 
             MetricTileForm.RenderSamples(outputDir);
             Console.WriteLine("Rendered metric tile column samples to " + Path.GetFullPath(outputDir));
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.ToString());
+            LogException(ex);
+            return 1;
+        }
+    }
+
+    private static int RenderWslGitBoardSamples(string[] args)
+    {
+        NativeMethods.AttachToParentConsole();
+        try
+        {
+            NativeMethods.TrySetDpiAware();
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            string outputDir = GetStringArg(args, "--out");
+            if (string.IsNullOrEmpty(outputDir))
+            {
+                outputDir = ".";
+            }
+
+            WslGitBoardForm.RenderSamples(outputDir);
+            Console.WriteLine("Rendered WSL & GIT board samples to " + Path.GetFullPath(outputDir));
             return 0;
         }
         catch (Exception ex)
@@ -1965,6 +1996,7 @@ internal static class Program
             ErrorsBoardForm.RunSelfTest();
             ErrorsBoardCollector.RunSelfTest();
             CalendarBoardForm.RunSelfTest();
+            WslGitBoardForm.RunSelfTest();
             ResetSpeedBoardForm.RunSelfTest();
             SystemDayHistoryStore.RunSelfTest();
             SystemDayBoardForm.RunSelfTest();
