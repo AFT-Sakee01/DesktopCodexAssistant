@@ -27,6 +27,7 @@ internal sealed partial class OperationForm
     private static readonly Color RadialSelectedColor = Color.FromArgb(120, 178, 255);
 
     private bool radialMenuOpen;
+    private int radialSession;
     private List<string> radialSelectionPathIds = new List<string>();
     private List<RadialNode> cachedRadialRoots;
     private bool cachedRadialRootsHasBattery;
@@ -769,6 +770,7 @@ internal sealed partial class OperationForm
         this.radialSpread = RadialInitialSpread;
         this.radialOpening.Restart();
         PrepareForRadialOverlayShow();
+        this.radialSession++;
         this.radialMenuOpen = true;
         this.radialSelectionPathIds = new List<string>();
         this.radialLastInteractionUtc = DateTime.UtcNow;
@@ -776,6 +778,40 @@ internal sealed partial class OperationForm
         ApplyRadialSizeAndPosition();
         ApplyOperationWindowVisibility();
         EnsureAnimationTimer();
+    }
+
+    internal Action<bool> CaptureRadialEscape()
+    {
+        if (!this.radialMenuOpen || this.formClosing || this.IsDisposed || !this.Visible || !this.IsHandleCreated) return null;
+        // Native confirmation dialogs disable their owner. Leave Escape to the dialog in that case.
+        const int WsDisabled = 0x08000000;
+        if ((NativeMethods.GetWindowLong(this.Handle, NativeMethods.GWL_STYLE) & WsDisabled) != 0) return null;
+        int session = this.radialSession;
+        ResetRadialIdleCollapseTimerForInteraction();
+        return delegate(bool held)
+        {
+            // Never resize or render in the keyboard hook. A queued release belongs only to
+            // the dial that accepted the key-down, even if the user has reopened it meanwhile.
+            if (this.IsDisposed || !this.IsHandleCreated || this.formClosing) return;
+            this.BeginInvoke((MethodInvoker)delegate { ApplyRadialEscape(session, held); });
+        };
+    }
+
+    private void ApplyRadialEscape(int session, bool held)
+    {
+        if (!this.radialMenuOpen || this.formClosing || this.IsDisposed || this.radialSession != session) return;
+        if (held || this.radialSelectionPathIds.Count == 0)
+        {
+            CloseRadialMenu();
+            return;
+        }
+
+        CancelOperationEntryClick();
+        HideHoverToolTip();
+        ClearRadialTransientState();
+        this.radialSelectionPathIds.RemoveAt(this.radialSelectionPathIds.Count - 1);
+        ResetRadialIdleCollapseTimerForInteraction();
+        ApplyRadialSizeAndPosition();
     }
 
     private void ResetRadialMenu()
@@ -809,9 +845,7 @@ internal sealed partial class OperationForm
         RenderLayeredWindow();
     }
 
-    // Called from OperationForm.ProcessSharedInteractionTick (the shared per-tick hook other windows
-    // also use) since, unlike before, navigating no longer hides anything on its own -- the menu now
-    // only ever retracts by an explicit core click or by sitting idle for a few seconds.
+    // Idle dismissal shares the host tick, independently of explicit mouse and keyboard actions.
     private bool TickRadialIdleCollapse()
     {
         if (!ShouldRadialIdleCollapse(DateTime.UtcNow))
@@ -886,7 +920,7 @@ internal sealed partial class OperationForm
         if (hit.Kind == RadialHitKind.Core)
         {
             string primary = this.radialMenuOpen ? "收起操作面板" : "展开操作面板";
-            return primary + "\r\n双击：隐藏或恢复两侧窗格";
+            return primary + "\r\n双击：隐藏或恢复两侧窗格\r\nEsc 返回上一级，长按收起星盘";
         }
 
         if (hit.Kind != RadialHitKind.Item || hit.Node == null)

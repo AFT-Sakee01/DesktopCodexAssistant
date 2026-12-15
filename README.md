@@ -1,6 +1,6 @@
 # Desktop Codex Assistant（UX3407N / UX3607O 专调版）
 
-适用版本：2.0.1.35
+适用版本：2.0.1.36
 
 A Windows-on-Arm desktop workspace for AI-assisted development: thirteen right-edge metric/quota tiles, ten left-edge dock tabs and boards, a centre widget section with a clock, an operation panel, and an on-demand settings window. Sampling and Radar coordination run in hidden owners. Tuned for ASUS UX3407N / UX3607O; ARM64 is the formal build target.
 
@@ -15,7 +15,7 @@ A Windows-on-Arm desktop workspace for AI-assisted development: thirteen right-e
 | 重置与速蹬看板 | 展示 Codex 最近 7 天周额度余量、自然/硬/重置卡事件、速蹬窗口倒计时、重置卡余量与最近到期时间，并在近期重置右半区显示 Codex Radar 的“发重置卡/硬重置”状态和说明；官网当前发布的“已确认重置”也进入同一事件投影；只读 Radar owner 的缓存投影 |
 | 系统日记看板 | 用统一时间轴查看今天、最近 24 小时或最近一周的工作/空闲/睡眠、性能峰值、电量红升青降、功耗、预计充满/耗尽时间与命名热区；顶部摘要卡以放大的标题、主数值和说明字号突出当天概况，完整相关样本按日保存在本机 JSONL |
 | Network 看板 | 接口、DNS、公网连通性、GFW、云服务、PathPing、固定 Ping，以及共享 Clean IP 出口画像；只以 Dock 形态展示 |
-| Operation | 同时按住 D、C、A 两秒打开中央星盘。顶部直达程序设置，点选分类在外圈操作。单击圆心收起，双击圆心切换两侧窗格。 |
+| Operation | 同时按住 D、C、A 两秒打开中央星盘。顶部直达程序设置，点选分类在外圈操作。星盘显示时任务栏出现 DCA。短按 Esc 返回上一级，在首圈按 Esc 或长按 Esc 收起。单击圆心收起，双击圆心切换两侧窗格。 |
 | 中央小组件 | 独立于左右两列的第三种模块，目前只有一枚时钟，位于主显示器正中，可选七种样式：刻度带（默认，时间下方一条流过的分钟刻度尺）、地平线、轻重、天文环、东方、镂空，以及最初的紧凑版「经典」；无底板、点击穿透、不进入布局编辑，全部参与防烧屏的变暗与像素位移。按系统时间的整秒边界对齐触发，不累积漂移；默认待在桌面层，被应用窗口自然盖住，可在设置里改为置顶。见 [Fable5-CenterWidgets-Architecture.md](Docs/Fable5-CenterWidgets-Architecture.md) |
 | Settings | Win11 风格设置窗口，按需显示；全局布局编辑只编辑上述 13 个方块、10 个 tab，共 23 项 |
 | ERRORS 故障看板 | 本程序状态、程序异常和 Windows 系统事件的缓存快照，支持分区翻页和一键复制全部异常；采集与隐私边界见 [ErrorsBoard-Architecture.md](Docs/ErrorsBoard-Architecture.md) |

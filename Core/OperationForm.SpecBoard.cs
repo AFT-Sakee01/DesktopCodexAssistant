@@ -112,7 +112,46 @@ internal sealed partial class OperationForm
             form.HandleOperationEntryMouseUp(OperationEntryClickTarget.RadialCore);
             form.OnCoreCloseTick(null, EventArgs.Empty);
             AssertSelfTest(!form.Visible && !form.radialMenuOpen, "single click dismisses the entire window");
+            form.AssertRadialEscapeAndTaskbar();
         }
+    }
+
+    private void AssertRadialEscapeAndTaskbar()
+    {
+        AssertSelfTest(CaptureRadialEscape() == null, "hidden dial ignores Escape");
+        OpenRadialMenu();
+        IntPtr handle = this.Handle;
+        int style = NativeMethods.GetWindowLong(handle, NativeMethods.GWL_EXSTYLE);
+        AssertSelfTest(this.ShowInTaskbar && this.Text == "DCA" && this.Icon != null &&
+            (style & WsExAppWindow) != 0 && (style & NativeMethods.WS_EX_TOOLWINDOW) == 0 &&
+            (style & NativeMethods.WS_EX_NOACTIVATE) != 0, "DCA taskbar window keeps non-activating presentation");
+        this.radialSelectionPathIds.Add("system");
+        ApplyRadialSizeAndPosition();
+        this.coreCloseTimer.Start();
+        CaptureRadialEscape()(false);
+        Application.DoEvents();
+        AssertSelfTest(this.Visible && this.radialSelectionPathIds.Count == 0 && !this.coreCloseTimer.Enabled,
+            "short Escape backs out one level and cancels delayed core dismissal");
+        AssertCenteredRadialWindow();
+        CaptureRadialEscape()(false);
+        Application.DoEvents();
+        AssertSelfTest(!this.Visible && !this.radialMenuOpen, "root Escape hides the taskbar window");
+        OpenRadialMenu();
+        this.radialSelectionPathIds.Add("system");
+        ApplyRadialSizeAndPosition();
+        CaptureRadialEscape()(true);
+        Application.DoEvents();
+        AssertSelfTest(!this.Visible && !this.radialMenuOpen, "held Escape dismisses both rings");
+        OpenRadialMenu();
+        Action<bool> stale = CaptureRadialEscape();
+        Close();
+        AssertSelfTest(!this.Visible && !this.IsDisposed, "taskbar close leaves board owner alive");
+        OpenRadialMenu();
+        stale(true);
+        Application.DoEvents();
+        AssertSelfTest(this.Visible && this.Handle == handle, "a stale Escape cannot dismiss a reopened dial");
+        CloseFromHost();
+        AssertSelfTest(this.IsDisposed, "host shutdown still disposes the dial");
     }
 
     private void AssertCenteredRadialWindow()

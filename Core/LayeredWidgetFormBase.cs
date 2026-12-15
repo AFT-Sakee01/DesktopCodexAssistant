@@ -184,7 +184,7 @@ internal abstract class LayeredWidgetFormBase : Form
 
     // ── 外部最小化防护 ──────────────────────────────────────────────────────
     // 原因：Claude computer use（以及其他「隐藏无关窗口」的自动化工具）会对不在白名单里的进程的每个
-    // 可见顶层窗口调用 ShowWindow(SW_MINIMIZE)。这些表面都是 WS_EX_TOOLWINDOW，没有任务栏按钮，
+    // 可见顶层窗口调用 ShowWindow(SW_MINIMIZE)。除中央星盘外的常驻表面是 WS_EX_TOOLWINDOW，没有任务栏按钮，
     // Windows 于是把它们按经典方式排进屏幕底部的最小化槽位（每个约 157x25 逻辑像素），看起来就是
     // 「所有模块挤到底部并横向拉长」，而且要等外部工具恢复才回来。
     // 边界：只处理本基类派生的常驻表面；SC_MINIMIZE 直接吞掉，绕过系统命令的 SW_MINIMIZE 无法拦截，

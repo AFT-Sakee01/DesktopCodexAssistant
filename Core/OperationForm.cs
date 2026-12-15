@@ -134,7 +134,8 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
         RefreshRadialScreenBounds();
 
         this.FormBorderStyle = FormBorderStyle.None;
-        this.ShowInTaskbar = false;
+        this.Text = "DCA";
+        this.ShowInTaskbar = true;
         this.TopMost = false;
         this.StartPosition = FormStartPosition.Manual;
         this.BackColor = Color.Black;
@@ -166,6 +167,37 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
         this.hoverToolTip.InitialDelay = 450;
         this.hoverToolTip.ReshowDelay = 100;
         this.hoverToolTip.AutoPopDelay = 5000;
+    }
+
+    private const int WsExAppWindow = 0x00040000;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            // This owned overlay is the only layered surface with a taskbar button. Keep
+            // NOACTIVATE and let Show/Hide control its lifetime without recreating the HWND.
+            CreateParams cp = base.CreateParams;
+            cp.ExStyle = (cp.ExStyle & ~NativeMethods.WS_EX_TOOLWINDOW) | WsExAppWindow;
+            return cp;
+        }
+    }
+
+    internal void CloseFromHost()
+    {
+        this.formClosing = true;
+        Close();
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        // Taskbar Close must leave the hidden board coordinator available for the next D+C+A.
+        if (e.CloseReason == CloseReason.UserClosing && !this.formClosing)
+        {
+            e.Cancel = true;
+            CloseRadialMenu();
+        }
+        base.OnFormClosing(e);
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)

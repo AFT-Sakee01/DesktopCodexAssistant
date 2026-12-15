@@ -197,6 +197,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         this.applicationWindowEventTimer.Interval = ApplicationWindowEventBatchIntervalMs;
         this.applicationWindowEventTimer.Tick += OnApplicationWindowEventTimerTick;
         this.winDWatcher = new GlobalWinDWatcher();
+        this.winDWatcher.CaptureDialEscape = CaptureDialEscape;
         this.winDWatcher.DcaHeld += OnDcaHeld;
         this.winDWatcher.WinDPressed += OnGlobalWinDPressed;
 
@@ -1037,7 +1038,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
 
         if (this.operationForm != null)
         {
-            this.operationForm.Close();
+            this.operationForm.CloseFromHost();
             this.operationForm = null;
         }
 
@@ -1350,7 +1351,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
 
     private void PrepareForDisplayInactive(string reason)
     {
-        this.winDWatcher.ResetChord();
+        this.winDWatcher.ResetGestures();
         ResetBurnInProtectionActivity(DateTime.UtcNow);
         ResetDisplayRenderResources();
 
@@ -1546,7 +1547,7 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
         }
 
         this.winDRecoveryTimer.Stop();
-        // The same passive hook serves D+C+A even when Win+D recovery is disabled.
+        // The same hook serves D+C+A and dial-only Escape even when Win+D recovery is disabled.
 
         int errorCode;
         if (!this.winDWatcher.Start(out errorCode) && !this.winDWatcherStartFailureLogged)
@@ -1554,6 +1555,13 @@ internal sealed partial class WidgetForm : LayeredWidgetFormBase
             this.winDWatcherStartFailureLogged = true;
             Program.LogInfo("Global DCA / Win+D watcher failed to start. Win32Error=" + errorCode.ToString(CultureInfo.InvariantCulture));
         }
+    }
+
+    private Action<bool> CaptureDialEscape()
+    {
+        if (this.formClosing || this.globalLayoutEditActive || this.operationForm == null ||
+            (this.settingsForm != null && this.settingsForm.ContainsFocus)) return null;
+        return this.operationForm.CaptureRadialEscape();
     }
 
     private void OnDcaHeld(object sender, EventArgs e)
