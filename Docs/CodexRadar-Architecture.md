@@ -1,6 +1,6 @@
 # Codex / Claude Radar 数据所有者架构
 
-适用版本：2.0.1.30
+适用版本：2.0.1.32
 
 本文说明 `CodexRadarForm` 作为永久 headless owner 时的 Codex 公共 Radar、Codex/Claude 官方额度、服务健康、任务状态和只读投影。
 
@@ -116,7 +116,7 @@ family 选择只影响 provider 调度优先级和相关服务语义，不决定
 
 首页嵌入任务画廊后可能超过通用 HTML 的 2 MiB 上限，因此仅 Radar 的生产 HTML 与诊断请求采用 `CodexRadarHtmlMaxBytes = 4 * 1024 * 1024`；仍使用 `BoundedHttpTextReader` 的严格 UTF-8、总时限、禁止重定向与超限拒绝。其他 HTML reader 的 2 MiB 和公共 JSON 的 1 MiB 限制不变。
 
-STATUS 没有 `qr-state` 徽章时，采用标题与 `qr-confirmation` 的日期说明，不能把第一个段落中的栏目标签当成结论。`hard_reset` 明确 `data-qr-state=completed` 时压缩状态为“已完成”，完整 Day 标题与确认说明进入全宽拟合行，避免长标题在状态槽被省略；banked_reset 保留官网“已发卡”标题与确认句。缺少日期说明的结构化新轨道不发布，仍兼容有徽章的旧 STATUS 和 legacy judgement。
+STATUS 没有 `qr-state` 徽章时，使用标题与 `qr-confirmation`，不能把栏目标签当成结论。`hard_reset` 明确 `data-qr-state=completed` 时，状态缩为“已完成”，标题、确认说明及可见 `qr-track-detail` 中的时分/范围限定进入全宽拟合行；如合并触及缓存长度上限，优先保留标题与完整限定，而不截断限定句。折叠证据不进入说明；只有日期、没有事件时间的站长确认不生成账户重置事件。`banked_reset` 已完成时保留标题与确认句；除进行中的发卡轨道外，结构化轨道缺确认句不发布。仍兼容带徽章的旧 STATUS 与 legacy judgement。
 
 分布式 Radar 的 `comparisons` 键可能附加 `_distributed` 等来源后缀。适配器先尝试精确键，再根据节点自身的 model 与 reasoning effort 生成稳定模型键；只有唯一匹配才接受，重复歧义时 fail closed。看板的 `Current` 标记跟随用户选择的稳定模型键，而不是固定跟随 `latest` 根节点。上游 `recent_days` ISO 时间戳按秒保留并以本地 ISO 秒精度写入缓存，旧版 `yyyy-MM-dd-am/pm` 历史仍可读取；来源任务数使用 10000 的防御上限，不再受手动校验设置的 100 条上限截断。
 
@@ -247,7 +247,7 @@ owner 停止时清除 provider，避免消费者调用已销毁实例。
 
 IQ board 的 tab、展开/收起和渲染属于左侧停靠运行时，不改变 owner 的业务周期。
 
-`BuildResetSpeedBoardSnapshot()` 同样只复制 Codex published quota/Radar、reset-credit 缓存和已载入的 7 天历史。`ResetSpeedBoardForm` 与 Spec Board 保持相同逻辑尺寸；底部“近期重置”缩为左半区并最多列两条事件，右半区“重置概率”显示 Radar 日期及“发重置卡/硬重置”的状态和短结论。状态宽度由实际等宽字体测量，短结论独占下一行完整宽度并按实测宽度缩放、禁止省略，使“本轮是硬重置，不会发新卡”“官方重置窗口已开启”等完整句子不被截断；官网未提供有效判断时显示缺省提示而不渲染过期两行。黄色角色边框、绿色额度轨迹、青色速蹬圆环、重置类型与判断色只承担展示语义。
+`BuildResetSpeedBoardSnapshot()` 同样只复制 Codex published quota/Radar、reset-credit 缓存和已载入的 7 天历史。`ResetSpeedBoardForm` 与 Spec Board 保持相同逻辑尺寸；底部“近期重置”缩为左半区并最多列两条事件，右半区“重置概率”显示 Radar 日期及“发重置卡/硬重置”的状态和说明。状态宽度由实际等宽字体测量；说明使用标题之下完整宽度，短句保持单行，长句实测自动换行，必要时缩小字体、不加省略号。官网未提供有效判断时显示缺省提示而不渲染过期两行。黄色角色边框、绿色额度轨迹、青色速蹬圆环、重置类型与判断色只承担展示语义。
 
 Codex IQ 与重置/速蹬 board 的底部操作轨都提供绿色“刷新”和红色“关闭”。刷新只重新克隆已发布快照并重绘，不触发 owner 调度周期、网络访问或持久化读取；顶部不再绘制第二个关闭入口。
 

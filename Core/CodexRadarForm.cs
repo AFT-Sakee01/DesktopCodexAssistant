@@ -6007,6 +6007,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
         string resetCardDescription = string.Empty;
         string hardResetStatus = string.Empty;
         string hardResetDescription = string.Empty;
+        const int maxDescriptionLength = 96;
         MatchCollection cards = Regex.Matches(
             section,
             "<article\\s+([^>]*class=\"[^\"]*\\b(?:reset-judgement-card|qr-track)\\b[^\"]*\"[^>]*)>(.*?)</article>",
@@ -6068,7 +6069,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             }
             else if (qrTrack.Length > 0)
             {
-                // The current site replaced the badge with a headline and a dated confirmation.
+                // The current site uses a headline and confirmation instead of a badge.
                 // Never fall back to the first paragraph here: it is just the column label.
                 // Confirmation remains display-only; a card announcement is not a Hard event.
                 status = summary;
@@ -6081,14 +6082,9 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                 {
                     // An ongoing card rollout has a public detail but no dated confirmation.
                     // Only use the visible track body, not the label or collapsed evidence.
-                    int evidenceStart = card.IndexOf("<details", StringComparison.OrdinalIgnoreCase);
-                    string body = evidenceStart < 0 ? card : card.Substring(0, evidenceStart);
-                    Match detail = Regex.Match(body,
-                        "<p\\s+[^>]*class=\"[^\"]*\\bqr-track-detail\\b[^\"]*\"[^>]*>(.*?)</p>",
-                        RegexOptions.IgnoreCase | RegexOptions.Singleline);
-                    if (detail.Success)
+                    description = GetCodexRadarVisibleResetTrackDetail(card);
+                    if (description.Length > 0)
                     {
-                        description = NormalizeCodexRadarHtmlText(detail.Groups[1].Value);
                         status = "到账待核";
                         // Prefer the site's full arrival caveat over the long announcement
                         // recap in the existing single-line slot; do not clip mid-sentence.
@@ -6101,10 +6097,21 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                 if (string.Equals(track, "hard_reset", StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(qrState, "completed", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Keep the status badge compact; the full Day/title and dated confirmation
+                    // Keep the status badge compact; the full headline and confirmation
                     // belong to the fitted full-width description, not an ellipsized status slot.
                     status = "已完成";
                     description = summary + " · " + description;
+                    string detail = GetCodexRadarVisibleResetTrackDetail(card);
+                    // The site can put timing/scope caveats in a separate visible paragraph.
+                    // Keep that paragraph whole within the existing cache/display bound. It is
+                    // display-only, not a timestamp or authorisation to place an account event.
+                    if (detail.Length > 0 && description.IndexOf(detail, StringComparison.Ordinal) < 0)
+                    {
+                        if (description.Length + 1 + detail.Length <= maxDescriptionLength)
+                            description += " " + detail;
+                        else if (summary.Length + 3 + detail.Length <= maxDescriptionLength)
+                            description = summary + " · " + detail;
+                    }
                 }
             }
             else
@@ -6119,7 +6126,7 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
             }
 
             status = ClampCodexRadarResetText(status, 20);
-            description = ClampCodexRadarResetText(description, 96);
+            description = ClampCodexRadarResetText(description, maxDescriptionLength);
             if (string.Equals(label, "发重置卡", StringComparison.Ordinal))
             {
                 resetCardStatus = status;
@@ -6180,6 +6187,16 @@ internal sealed partial class CodexRadarForm : LayeredWidgetFormBase
                 snapshot.ResetRadarUpdatedAtKnown = true;
             }
         }
+    }
+
+    private static string GetCodexRadarVisibleResetTrackDetail(string card)
+    {
+        int evidenceStart = card.IndexOf("<details", StringComparison.OrdinalIgnoreCase);
+        string body = evidenceStart < 0 ? card : card.Substring(0, evidenceStart);
+        Match detail = Regex.Match(body,
+            "<p\\s+[^>]*class=\"[^\"]*\\bqr-track-detail\\b[^\"]*\"[^>]*>(.*?)</p>",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        return detail.Success ? NormalizeCodexRadarHtmlText(detail.Groups[1].Value) : string.Empty;
     }
 
     private static void ApplyCodexRadarHtmlResetEvent(string content, CodexRadarSnapshot snapshot)

@@ -683,6 +683,18 @@ internal sealed partial class CodexRadarForm
             throw new InvalidOperationException("Codex Radar dated confirmations fell back to column labels or invented a reset event.");
         if (TryParseCodexRadarHtmlFallbackStatus(confirmedHtml.Replace("qr-confirmation", "unrecognized"), out snapshot))
             throw new InvalidOperationException("Codex Radar accepted structured tracks without confirmations.");
+        const string stationmasterConfirmation = "站长确认完成。";
+        const string visibleScope = "具体时分和用户范围未说明。";
+        const string foldedEvidence = "<details><p class=\"qr-track-detail\">折叠证据不能代替可见说明。</p></details>";
+        string dateOnlyHtml = confirmedHtml.Replace("Day 23 重置完成", "12 月 15 日共享额度重置")
+            .Replace("官方于 2026-10-28 确认完成</p>", stationmasterConfirmation + "</p>" +
+                "<p class=\"qr-track-detail\">" + visibleScope + "</p>" + foldedEvidence);
+        const string dateOnlyDescription = "12 月 15 日共享额度重置 · " + stationmasterConfirmation;
+        if (!TryParseCodexRadarHtmlFallbackStatus(dateOnlyHtml, out snapshot) || snapshot.ResetEventKnown ||
+            snapshot.HardResetStatus != "已完成" || snapshot.HardResetDescription != dateOnlyDescription + " " + visibleScope ||
+            !TryParseCodexRadarHtmlFallbackStatus(dateOnlyHtml.Replace(visibleScope, ""), out snapshot) ||
+            snapshot.HardResetDescription != dateOnlyDescription || snapshot.ResetEventKnown)
+            throw new InvalidOperationException("Codex Radar lost a visible reset scope caveat or treated date-only evidence as a timed event.");
         string pendingHtml = confirmedHtml.Replace("banked_reset\" data-qr-state=\"completed", "banked_reset\" data-qr-state=\"in_progress")
             .Replace("<strong>已发卡</strong>", "<strong>补偿重置卡到账待核</strong>")
             .Replace("2026-11-13 官方宣布启动，站长确认已发卡。</p>",
@@ -693,7 +705,7 @@ internal sealed partial class CodexRadarForm
             snapshot.ResetCardDescription != "各账号实际到账时分仍未知。" ||
             TryParseCodexRadarHtmlFallbackStatus(pendingHtml.Replace("官方宣布补发。各账号实际到账时分仍未知。", string.Empty), out snapshot))
             throw new InvalidOperationException("Codex Radar treated a pending card as confirmed or used a caption/evidence as its description.");
-        Console.WriteLine("Codex Radar current public contracts: PASS reviewed roster without selected score, round boundary, paired reset tracks and pending card detail");
+        Console.WriteLine("Codex Radar current public contracts: PASS reviewed roster without selected score, round boundary, paired reset tracks and visible caveats");
     }
 
     private static void RunCodexRadarIntelligenceAdapterSelfTest()

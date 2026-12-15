@@ -454,7 +454,7 @@ internal sealed partial class ResetSpeedBoardForm
                 row.Top + titleHeight,
                 row.Width,
                 Math.Max(1, row.Height - titleHeight));
-            DrawFittedSingleLine(
+            DrawResetDescription(
                 g,
                 description ?? string.Empty,
                 smallFont,
@@ -466,6 +466,34 @@ internal sealed partial class ResetSpeedBoardForm
                 g.DrawLine(divider, row.Left, row.Bottom - 1, row.Right, row.Bottom - 1);
             }
         }
+    }
+
+    private static void DrawResetDescription(
+        Graphics g, string text, Font font, Brush brush, Rectangle bounds, StringFormat singleLine)
+    {
+        // Keep a short judgement on one line, but let a full second sentence wrap before
+        // shrinking it. Measure with the same format and font that will paint CJK fallback glyphs.
+        using (StringFormat wrapped = new StringFormat(singleLine))
+        {
+            wrapped.FormatFlags = StringFormatFlags.LineLimit | StringFormatFlags.MeasureTrailingSpaces;
+            for (int step = 10; step >= 7; step--)
+            {
+                using (Font fitted = step == 10 ? null : new Font(font.FontFamily,
+                    font.Size * step / 10.0f, font.Style, font.Unit))
+                {
+                    Font size = fitted ?? font;
+                    int fittedCharacters;
+                    int fittedLines;
+                    g.MeasureString(text, size, bounds.Size, wrapped, out fittedCharacters, out fittedLines);
+                    if (fittedCharacters == text.Length)
+                    {
+                        g.DrawString(text, size, brush, bounds, wrapped);
+                        return;
+                    }
+                }
+            }
+        }
+        DrawFittedSingleLine(g, text, font, brush, bounds, singleLine);
     }
 
     private void DrawSpeedPanel(Graphics g, Rectangle bounds, Font sectionFont, Font smallFont, Font monoFont, Font heroFont)
