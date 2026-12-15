@@ -36,17 +36,12 @@ internal sealed partial class OperationForm
 
                 form.SetLayerScale(2.0f);
                 form.MaximumSize = new Size(4000, 4000);
-                form.Size = form.GetDesiredSize();
-
-                using (Bitmap bitmap = new Bitmap(form.Width, form.Height, PixelFormat.Format32bppPArgb))
-                using (Graphics g = Graphics.FromImage(bitmap))
-                {
-                    g.Clear(DesignTokens.Colors.AppBackground);
-                    form.DrawOperationWindow(g);
-                    string path = Path.Combine(outputDir, "operation-" + variant.ToString().ToLowerInvariant() + ".png");
-                    bitmap.Save(path, ImageFormat.Png);
-                    Console.WriteLine(variant.ToString() + " -> " + path);
-                }
+                form.SaveRadialSample(outputDir, "operation-" + variant.ToString().ToLowerInvariant(), DesignTokens.Colors.AppBackground);
+                form.CurrentSettings.OperationSettingsLogicExtensionEnabled = true;
+                form.SetLayerScale(1f);
+                form.SaveRadialSample(outputDir, "operation-extended", Color.White);
+                form.radialSelectionPathIds.Add("all_codex_quota_protection");
+                form.SaveRadialSample(outputDir, "operation-quota-protection", Color.White);
             }
         }
 
@@ -68,6 +63,20 @@ internal sealed partial class OperationForm
         finally
         {
             CodexTaskPresentation.SnapshotProvider = savedProvider;
+        }
+    }
+
+    private void SaveRadialSample(string outputDir, string name, Color background)
+    {
+        Size size = GetDesiredSize();
+        using (Bitmap bitmap = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb))
+        using (Graphics g = Graphics.FromImage(bitmap))
+        {
+            g.Clear(background);
+            DrawOperationWindow(g);
+            string path = Path.Combine(outputDir, name + ".png");
+            bitmap.Save(path, ImageFormat.Png);
+            Console.WriteLine(name + " -> " + path);
         }
     }
 

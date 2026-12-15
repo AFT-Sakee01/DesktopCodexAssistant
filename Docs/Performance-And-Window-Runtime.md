@@ -1,6 +1,6 @@
 # 性能采样、可见表面与运行时架构
 
-适用版本：2.0.1.34
+适用版本：2.0.1.35
 
 本文说明性能采样、隐藏宿主、headless 数据所有者、左右边缘可见表面、分层渲染、可见性、显示恢复与布局编辑的现行边界。
 
@@ -168,7 +168,9 @@ Network 是 Dock-only；其采样、PathPing、固定 Ping、Clean IP 和 board 
 AI 额度行没有数值时亮起黄色隐藏按钮及“暂无读数，可隐藏”；已隐藏时说明“暂无读数 · 已隐藏”。Codex/Claude 依据 `QuotaKnown`，DeepSeek 依据 `Known`，Antigravity 各池任一额度窗口有数值即算有读数；零额度属于有效值，服务在线或只有重置时间不算读数。设置提示的调度见 [组件刷新规则](Component-Refresh-Rules.md)。
 
 
-同时按住键盘 D、C、A 满两秒后，`GlobalWinDWatcher.DcaHeld` 通知 `WidgetForm`，由 `OperationForm.OpenRadialMenu()` 在目标显示器的正中央展开星盘。星盘复用现有设置树，每层按钮均匀分布在一条完整圆周上，绘制与命中共用几何。进入子菜单时保持圆心固定，深层菜单根据屏幕短边缩放。
+同时按住键盘 D、C、A 满两秒后，`GlobalWinDWatcher.DcaHeld` 通知 `WidgetForm`，由 `OperationForm.OpenRadialMenu()` 在目标显示器正中央展开深色星盘。首圈顶部直达程序设置，顺时针依次为系统工具、电源管理、辅助功能、桌面维护、AI 与额度。无电池保护入口时直接提供电源菜单。开启“星盘扩展菜单”组件（`OperationSettingsLogicExtensionEnabled`）后，首圈再增加额度保护、数据探测、启动显示和星盘调试，AI 与额度增加自动阻断和自动恢复。
+
+带短弧的分类在外圈展开，再点同一分类收回外圈。按钮常显图标和名称，滑块右绿为开、左红为关。星盘从首次展开就按两圈所需的直径和屏幕短边计算比例，打开外圈时首圈大小和位置保持稳定。绘制与点击共用圆形边界。用 `--render-operation` 检查基础菜单、白底扩展菜单和八项额度保护开关。
 
 单击圆心关闭星盘，双击切换两侧窗格的可见性。闲置收起和末端按钮行为沿用已有设置。启动和显示恢复后，星盘等待下次召出。隐藏的 Operation 继续协调左侧看板与 GUARD。
 

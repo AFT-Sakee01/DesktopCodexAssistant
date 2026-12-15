@@ -15,9 +15,10 @@ internal sealed partial class OperationForm
     private readonly Stopwatch radialOpening = new Stopwatch();
     private float radialSpread = 1.0f;
     private const int RadialOpeningMs = 180;
-    private const float RadialGapScale = 0.34f;
+    private const float RadialInitialSpread = 0.87f;
+    private const float RadialGapScale = 0.24f;
     private const float RadialMinItemSpacingScale = 1.22f;
-    private static readonly Color RadialSettingsColor = Color.FromArgb(198, 193, 182);
+    private static readonly Color RadialSettingsColor = Color.FromArgb(123, 195, 255);
     private static readonly Color RadialSystemColor = Color.FromArgb(120, 214, 189);
     private static readonly Color RadialPowerColor = Color.FromArgb(255, 176, 89);
     private static readonly Color RadialAssistColor = Color.FromArgb(214, 150, 214);
@@ -42,7 +43,7 @@ internal sealed partial class OperationForm
 
     // A node with Children.Count > 0 is a branch (expands one more ring when clicked); a node with
     // no children is a leaf (Execute fires immediately). GetToggleState non-null marks a leaf whose
-    // fill color reflects an on/off setting instead of its category tint.
+    // switch shows the live on/off state below the label.
     private sealed class RadialNode
     {
         public string Id;
@@ -197,96 +198,26 @@ internal sealed partial class OperationForm
         return this.cachedRadialRoots;
     }
 
-    // Capped at 3 level-1 / 5 level-2 / 7 level-3 siblings so every ring stays visually tight; the
-    // caps double at each depth since a level further from the core has more arc circumference.
+    // Keep every action in a single place. The extension adds categories and toggles, never
+    // another drill-down level. The callbacks still own confirmation and availability checks.
     private List<RadialNode> BuildRadialRoots(bool includeBattery)
     {
-        RadialNode settings = NewBranch("settings", "设置", RadialSettingsColor, this.DrawHexNutGlyph);
-        settings.Children.Add(NewLeaf(
+        RadialNode settings = NewLeaf(
             "normal_settings",
             "程序设置",
             RadialSettingsColor,
-            this.DrawAppWindowGlyph,
+            this.DrawHexNutGlyph,
             ExecuteAppSettingsButtonDoubleClick,
-            () => "程序设置"));
+            () => "程序设置");
 
-        RadialNode special = NewBranch("special_settings", "特殊设置", RadialAdvancedColor, this.DrawBeakerGlyph);
-        special.Children.Add(NewToggle(
-            "link_block",
-            "链接阻断",
-            RadialAdvancedColor,
-            this.DrawChainLinkGlyph,
-            () => this.CurrentSettings.AiRequestProtectionManualBlockEnabled,
-            ExecuteRadialLinkBlockToggle,
-            () => this.CurrentSettings.AiRequestProtectionManualBlockEnabled
-                ? "点击关闭链接阻断"
-                : "点击开启链接阻断\r\n阻断本程序的 OpenAI / ChatGPT / Claude 请求"));
-        special.Children.Add(NewToggle(
-            "quota_plan",
-            "额度计划",
-            RadialAdvancedColor,
-            this.DrawPieWedgeGlyph,
-            () => this.CurrentSettings.CodexQuotaPlanEnabled,
-            ExecuteRadialQuotaPlanToggle,
-            () => this.CurrentSettings.CodexQuotaPlanEnabled
-                ? "点击关闭额度计划"
-                : "点击开启额度计划\r\n阈值和 goal 列表在普通设置中调整"));
-        special.Children.Add(NewLeaf(
-            "ctf_restart",
-            "CTF 重启",
-            RadialAdvancedColor,
-            this.DrawKeyboardGlyph,
-            BeginRadialCtfRestart,
-            () => IsRadialCtfRestartBusy() ? "正在提权重启 ctfmon.exe..." : "提权重启当前会话的 ctfmon.exe",
-            isBusy: IsRadialCtfRestartBusy));
-        settings.Children.Add(special);
-
-        settings.Children.Add(NewLeaf(
+        RadialNode system = NewBranch("system", "系统工具", RadialSystemColor, this.DrawWrenchGlyph);
+        system.Children.Add(NewLeaf(
             "windows_settings",
             "系统设置",
             RadialSettingsColor,
             (g, r) => DrawTileGridGlyph(g, r, 2),
             () => ExecuteButton(WindowsSettingsButtonIndex, MouseButtons.Left),
-            () => "系统设置\r\nWindows 设置"));
-
-        if (this.CurrentSettings.OperationSettingsLogicExtensionEnabled)
-        {
-            settings.Children.Add(BuildRadialCommonLogicBranch(includeBattery));
-            settings.Children.Add(BuildRadialAllSettingsBranch());
-        }
-
-        RadialNode system = NewBranch("system", "系统", RadialSystemColor, this.DrawWrenchGlyph);
-        RadialNode power = NewBranch("power", "电源", RadialPowerColor, this.DrawPowerRingGlyph);
-        power.Children.Add(NewLeaf(
-            "power_menu",
-            "电源菜单",
-            RadialPowerColor,
-            this.DrawGaugeGlyph,
-            () => ExecuteButton(WindowsPowerMenuButtonIndex, MouseButtons.Left),
-            () => "打开 SeelenUI 电源界面\r\n不可用时尝试 Windows 安全菜单",
-            isBusy: () => Interlocked.CompareExchange(ref this.seelenPowerMenuRequestRunning, 0, 0) != 0));
-        power.Children.Add(NewLeaf(
-            "pulse_dock",
-            "置顶 Dock",
-            RadialPowerColor,
-            this.DrawDockChevronGlyph,
-            PulseSeelenDockFromOperationPanel,
-            () => "拉到前 Seelen Dock"));
-        power.Children.Add(NewLeaf(
-            "restart_app",
-            "重启程序",
-            RadialPowerColor,
-            this.DrawRestartLoopGlyph,
-            ExecuteRestartButtonDoubleClick,
-            () => "重启 SeelenUI 和本程序"));
-        system.Children.Add(power);
-        system.Children.Add(NewLeaf(
-            "task_manager",
-            "任务管理器",
-            RadialSystemColor,
-            this.DrawBarsGlyph,
-            () => ExecuteButton(TaskManagerButtonIndex, MouseButtons.Left),
-            () => "打开任务管理器"));
+            () => "打开 Windows 设置"));
         system.Children.Add(NewLeaf(
             "quick_settings",
             "快速设置",
@@ -295,14 +226,45 @@ internal sealed partial class OperationForm
             () => ExecuteButton(WindowsQuickSettingsButtonIndex, MouseButtons.Left),
             () => "打开快速设置\r\n使用快捷键 Win+A"));
         system.Children.Add(NewLeaf(
-            "refresh",
-            "刷新",
+            "task_manager",
+            "任务管理器",
             RadialSystemColor,
-            this.DrawRefreshLoopGlyph,
-            () => ExecuteButton(RefreshButtonIndex, MouseButtons.Left),
-            () => "刷新所有模块"));
+            this.DrawBarsGlyph,
+            () => ExecuteButton(TaskManagerButtonIndex, MouseButtons.Left),
+            () => "打开任务管理器"));
+        system.Children.Add(NewLeaf("common_system_tools", "Win + X", RadialSystemColor, (g, r) => DrawTileGridGlyph(g, r, 3),
+            ExecuteRadialSystemToolsMenu, () => "Windows 系统工具菜单\r\n设备管理器、磁盘管理等"));
 
-        RadialNode assist = NewBranch("assist", "辅助", RadialAssistColor, (g, r) => DrawSparkleGlyph(g, r, 6));
+        RadialNode power = NewBranch("power", "电源管理", RadialPowerColor, this.DrawPowerRingGlyph);
+        power.Children.Add(NewLeaf(
+            "power_menu",
+            "电源菜单",
+            RadialPowerColor,
+            this.DrawGaugeGlyph,
+            () => ExecuteButton(WindowsPowerMenuButtonIndex, MouseButtons.Left),
+            () => "打开 SeelenUI 电源界面\r\n不可用时尝试 Windows 安全菜单",
+            isBusy: () => Interlocked.CompareExchange(ref this.seelenPowerMenuRequestRunning, 0, 0) != 0));
+        if (includeBattery)
+        {
+            power.Children.Add(NewLeaf(
+                "battery_care_pause",
+                "暂停保护",
+                RadialBatteryColor,
+                this.DrawBatteryPauseGlyph,
+                () => ExecuteButton(BatteryCarePauseButtonIndex, MouseButtons.Left),
+                () => "关闭电池保护 24 小时",
+                isBusy: () => this.batteryCarePauseRunning));
+            power.Children.Add(NewLeaf(
+                "battery_limit_restore",
+                "恢复保护",
+                RadialBatteryColor,
+                this.DrawBatteryCheckGlyph,
+                () => ExecuteButton(BatteryLimitRestoreButtonIndex, MouseButtons.Left),
+                () => "开启电池保护",
+                isBusy: () => this.batteryLimitRestoreRunning));
+        }
+
+        RadialNode assist = NewBranch("assist", "辅助功能", RadialAssistColor, this.DrawSparkleGlyphSix);
         assist.Children.Add(NewLeaf(
             "ai_studio",
             "AI Studio",
@@ -323,36 +285,41 @@ internal sealed partial class OperationForm
                 ? "打开实时字幕"
                 : "实时字幕当前不可用\r\n未检测到系统实时字幕入口",
             isUnavailable: () => !this.liveCaptionsAvailable));
-        if (includeBattery)
-        {
-            assist.Children.Add(NewLeaf(
-                "battery_care_pause",
-                "电池保护暂停",
-                RadialBatteryColor,
-                this.DrawBatteryPauseGlyph,
-                () => ExecuteButton(BatteryCarePauseButtonIndex, MouseButtons.Left),
-                () => "关闭电池保护 24 小时",
-                isBusy: () => this.batteryCarePauseRunning));
-            assist.Children.Add(NewLeaf(
-                "battery_limit_restore",
-                "电池保护恢复",
-                RadialBatteryColor,
-                this.DrawBatteryCheckGlyph,
-                () => ExecuteButton(BatteryLimitRestoreButtonIndex, MouseButtons.Left),
-                () => "开启电池保护",
-                isBusy: () => this.batteryLimitRestoreRunning));
-        }
 
-        return new List<RadialNode> { settings, system, assist };
-    }
+        RadialNode maintenance = NewBranch("maintenance", "桌面维护", RadialPowerColor, this.DrawRestartLoopGlyph);
+        maintenance.Children.Add(NewLeaf(
+            "refresh",
+            "全部刷新",
+            RadialSystemColor,
+            this.DrawRefreshLoopGlyph,
+            () => ExecuteButton(RefreshButtonIndex, MouseButtons.Left),
+            () => "刷新所有模块"));
+        maintenance.Children.Add(NewLeaf(
+            "pulse_dock",
+            "置顶 Dock",
+            RadialPowerColor,
+            this.DrawDockChevronGlyph,
+            PulseSeelenDockFromOperationPanel,
+            () => "拉到前 Seelen Dock"));
+        maintenance.Children.Add(NewLeaf(
+            "ctf_restart",
+            "CTF 重启",
+            RadialAdvancedColor,
+            this.DrawKeyboardGlyph,
+            BeginRadialCtfRestart,
+            () => IsRadialCtfRestartBusy() ? "正在提权重启 ctfmon.exe..." : "提权重启当前会话的 ctfmon.exe",
+            isBusy: IsRadialCtfRestartBusy));
+        maintenance.Children.Add(NewLeaf(
+            "restart_app",
+            "重启程序",
+            RadialPowerColor,
+            this.DrawRestartLoopGlyph,
+            ExecuteRestartButtonDoubleClick,
+            () => "重启 SeelenUI 和本程序"));
 
-    private RadialNode BuildRadialCommonLogicBranch(bool includeBattery)
-    {
-        RadialNode common = NewBranch("common_logic", "常用逻辑", RadialSettingsColor, this.DrawTogglesGlyph);
-
-        RadialNode aiQuota = NewBranch("common_ai_quota", "AI/额度", RadialAdvancedColor, this.DrawPieWedgeGlyph);
-        aiQuota.Children.Add(NewToggle(
-            "common_link_block",
+        RadialNode ai = NewBranch("ai", "AI 与额度", RadialAdvancedColor, this.DrawPieWedgeGlyph);
+        ai.Children.Add(NewToggle(
+            "link_block",
             "链接阻断",
             RadialAdvancedColor,
             this.DrawChainLinkGlyph,
@@ -361,9 +328,8 @@ internal sealed partial class OperationForm
             () => this.CurrentSettings.AiRequestProtectionManualBlockEnabled
                 ? "点击关闭链接阻断"
                 : "点击开启链接阻断\r\n阻断本程序的 OpenAI / ChatGPT / Claude 请求"));
-        aiQuota.Children.Add(NewSettingToggle("AiRequestProtectionAutoEnabled", "common_ai_auto_block", "自动阻断", RadialAdvancedColor, this.DrawChainLinkGlyph, s => s.AiRequestProtectionAutoEnabled));
-        aiQuota.Children.Add(NewToggle(
-            "common_quota_plan",
+        ai.Children.Add(NewToggle(
+            "quota_plan",
             "额度计划",
             RadialAdvancedColor,
             this.DrawPieWedgeGlyph,
@@ -371,131 +337,57 @@ internal sealed partial class OperationForm
             ExecuteRadialQuotaPlanToggle,
             () => this.CurrentSettings.CodexQuotaPlanEnabled
                 ? "点击关闭额度计划"
-                : "点击开启额度计划\r\n阈值和 goal 列表在普通设置中调整"));
-        aiQuota.Children.Add(NewSettingToggle("CodexQuotaPlanAutoResumePausedGoals", "common_quota_auto_resume", "恢复上次", RadialAdvancedColor, this.DrawRestartLoopGlyph, s => s.CodexQuotaPlanAutoResumePausedGoals));
-        common.Children.Add(aiQuota);
+                : "点击开启额度计划\r\n阈值和 goal 列表在程序设置中调整"));
 
-        RadialNode radar = NewBranch("common_radar", "Radar 数据", RadialAssistColor, (g, r) => DrawSparkleGlyph(g, r, 4));
-        radar.Children.Add(NewSettingToggle("RadarClockAutoSwitchModelEnabled", "common_radar_auto_model", "自动模型", RadialAssistColor, this.DrawRefreshLoopGlyph, s => s.RadarClockAutoSwitchModelEnabled));
-        common.Children.Add(radar);
-
-        RadialNode shortcuts = NewBranch("common_system_shortcuts", "系统快捷", RadialSystemColor, this.DrawWrenchGlyph);
-        shortcuts.Children.Add(NewLeaf("common_task_manager", "任务管理器", RadialSystemColor, this.DrawBarsGlyph, () => ExecuteButton(TaskManagerButtonIndex, MouseButtons.Left), () => "打开任务管理器"));
-        shortcuts.Children.Add(NewLeaf("common_quick_settings", "快速设置", RadialSystemColor, this.DrawTogglesGlyph, () => ExecuteButton(WindowsQuickSettingsButtonIndex, MouseButtons.Left), () => "打开快速设置\r\n使用快捷键 Win+A"));
-        shortcuts.Children.Add(NewLeaf("common_system_tools", "系统工具", RadialSystemColor, (g, r) => DrawTileGridGlyph(g, r, 3), ExecuteRadialSystemToolsMenu, () => "Windows 系统工具菜单\r\n设备管理器、磁盘管理等"));
-        shortcuts.Children.Add(NewLeaf("common_power_menu", "电源菜单", RadialPowerColor, this.DrawGaugeGlyph, () => ExecuteButton(WindowsPowerMenuButtonIndex, MouseButtons.Left), () => "打开 SeelenUI 电源界面\r\n不可用时尝试 Windows 安全菜单", isBusy: () => Interlocked.CompareExchange(ref this.seelenPowerMenuRequestRunning, 0, 0) != 0));
-        shortcuts.Children.Add(NewLeaf("common_refresh", "刷新", RadialSystemColor, this.DrawRefreshLoopGlyph, () => ExecuteButton(RefreshButtonIndex, MouseButtons.Left), () => "刷新所有模块"));
-        shortcuts.Children.Add(NewLeaf("common_restart_app", "重启程序", RadialPowerColor, this.DrawRestartLoopGlyph, ExecuteRestartButtonDoubleClick, () => "重启 SeelenUI 和本程序"));
-        shortcuts.Children.Add(NewLeaf("common_pulse_dock", "置顶 Dock", RadialPowerColor, this.DrawDockChevronGlyph, PulseSeelenDockFromOperationPanel, () => "拉到前 Seelen Dock"));
-        common.Children.Add(shortcuts);
-
-        RadialNode assist = NewBranch("common_assist", "辅助入口", RadialAssistColor, (g, r) => DrawSparkleGlyph(g, r, 6));
-        assist.Children.Add(NewLeaf("common_ai_studio", "AI Studio", RadialAssistColor, (g, r) => DrawSparkleGlyph(g, r, 4), () => ExecuteButton(WindowsAiStudioButtonIndex, MouseButtons.Left), () => this.windowsAiStudioAvailable ? "打开 AI Studio" : "AI Studio 当前不可用\r\n未检测到 ms-clicktodo 协议或 CoreAI 包", isUnavailable: () => !this.windowsAiStudioAvailable));
-        assist.Children.Add(NewLeaf("common_live_captions", "实时字幕", RadialAssistColor, this.DrawCaptionBubbleGlyph, () => ExecuteButton(LiveCaptionsButtonIndex, MouseButtons.Left), () => this.liveCaptionsAvailable ? "打开实时字幕" : "实时字幕当前不可用\r\n未检测到系统实时字幕入口", isUnavailable: () => !this.liveCaptionsAvailable));
-        if (includeBattery)
+        List<RadialNode> roots = new List<RadialNode> { settings, system, includeBattery ? power : power.Children[0], assist, maintenance, ai };
+        if (this.CurrentSettings.OperationSettingsLogicExtensionEnabled)
         {
-            assist.Children.Add(NewLeaf("common_battery_care_pause", "电池暂停", RadialBatteryColor, this.DrawBatteryPauseGlyph, () => ExecuteButton(BatteryCarePauseButtonIndex, MouseButtons.Left), () => "关闭电池保护 24 小时", isBusy: () => this.batteryCarePauseRunning));
-            assist.Children.Add(NewLeaf("common_battery_limit_restore", "电池恢复", RadialBatteryColor, this.DrawBatteryCheckGlyph, () => ExecuteButton(BatteryLimitRestoreButtonIndex, MouseButtons.Left), () => "开启电池保护", isBusy: () => this.batteryLimitRestoreRunning));
+            ai.Children.Add(NewSettingToggle("AiRequestProtectionAutoEnabled", "all_ai_auto_block", "自动阻断", RadialAdvancedColor, this.DrawChainLinkGlyph, s => s.AiRequestProtectionAutoEnabled));
+            ai.Children.Add(NewSettingToggle("CodexQuotaPlanAutoResumePausedGoals", "all_quota_auto_resume", "自动恢复", RadialAdvancedColor, this.DrawRestartLoopGlyph, s => s.CodexQuotaPlanAutoResumePausedGoals));
+            AddRadialSettingsGroups(roots);
         }
-        common.Children.Add(assist);
-
-        RadialNode networkPower = NewBranch("common_network_power", "网络功耗", RadialSystemColor, this.DrawGaugeGlyph);
-        networkPower.Children.Add(NewSettingToggle("GfwProbeEnabled", "common_gfw_probe", "GFW 检测", RadialSystemColor, this.DrawChainLinkGlyph, s => s.GfwProbeEnabled));
-        networkPower.Children.Add(NewLeaf("common_network_refresh", "刷新", RadialSystemColor, this.DrawRefreshLoopGlyph, () => ExecuteButton(RefreshButtonIndex, MouseButtons.Left), () => "刷新所有模块"));
-        common.Children.Add(networkPower);
-
-        RadialNode maintenance = NewBranch("common_maintenance", "维护调试", RadialAdvancedColor, this.DrawKeyboardGlyph);
-        maintenance.Children.Add(NewSettingToggle("AlertTestEnabled", "common_alert_test", "告警测试", RadialAdvancedColor, this.DrawBeakerGlyph, s => s.AlertTestEnabled));
-        maintenance.Children.Add(NewSettingToggle("ForceShowForegroundFpsEnabled", "common_fps", "显示 FPS", RadialAdvancedColor, this.DrawGaugeGlyph, s => s.ForceShowForegroundFpsEnabled));
-        common.Children.Add(maintenance);
-
-        return common;
+        return roots;
     }
 
-    private RadialNode BuildRadialAllSettingsBranch()
+    private void AddRadialSettingsGroups(List<RadialNode> roots)
     {
-        RadialNode all = NewBranch("all_settings", "全部开关", RadialSettingsColor, (g, r) => DrawTileGridGlyph(g, r, 3));
-
-        RadialNode system = NewBranch("all_system", "系统启动", RadialSystemColor, this.DrawWrenchGlyph);
-        system.Children.Add(NewSettingToggle("StartupEnabled", "all_startup", "开机启动", RadialSystemColor, this.DrawPowerRingGlyph, s => s.StartupEnabled, true, "此操作会修改当前用户的 Windows 开机启动项。确定继续？"));
-        system.Children.Add(NewSettingToggle("VisibilityOverlapIgnoresOperationPanelEnabled", "all_overlap_ignore", "忽略遮挡", RadialSystemColor, this.DrawAppWindowGlyph, s => s.VisibilityOverlapIgnoresOperationPanelEnabled));
-        system.Children.Add(NewSettingToggle("FallbackDisconnectedDisplaysEnabled", "all_display_fallback", "显示器回退", RadialSystemColor, this.DrawAppWindowGlyph, s => s.FallbackDisconnectedDisplaysEnabled));
-        system.Children.Add(NewSettingToggle("ResolutionCompatibilityModeEnabled", "all_resolution_compat", "分辨率兼容", RadialSystemColor, (g, r) => DrawTileGridGlyph(g, r, 2), s => s.ResolutionCompatibilityModeEnabled));
-        system.Children.Add(NewSettingToggle("SeelenDockForegroundPulseEnabled", "all_seelen_pulse", "Dock 拉前", RadialPowerColor, this.DrawDockChevronGlyph, s => s.SeelenDockForegroundPulseEnabled));
-        system.Children.Add(NewSettingToggle("WinDRecoveryPulseEnabled", "all_wind_recovery", "Win+D 恢复", RadialPowerColor, this.DrawRestartLoopGlyph, s => s.WinDRecoveryPulseEnabled));
-        system.Children.Add(NewSettingToggle("PowerResumeRestartEnabled", "all_resume_restart", "唤醒重启", RadialPowerColor, this.DrawRestartLoopGlyph, s => s.PowerResumeRestartEnabled));
-        all.Children.Add(system);
-
-        RadialNode radial = NewBranch("all_radial", "扇形速控盘", RadialSettingsColor, this.DrawTogglesGlyph);
-        radial.Children.Add(NewSettingToggle("OperationRadialKeepOpenAfterLeafClickEnabled", "all_radial_leaf_keepopen", "末端保持", RadialSettingsColor, this.DrawTogglesGlyph, s => s.OperationRadialKeepOpenAfterLeafClickEnabled));
-        all.Children.Add(radial);
-
-        RadialNode radar = NewBranch("all_radar_common", "Radar 通用", RadialAssistColor, (g, r) => DrawSparkleGlyph(g, r, 4));
-        radar.Children.Add(NewSettingToggle("RadarClockAutoSwitchModelEnabled", "all_radar_auto_model", "自动模型", RadialAssistColor, this.DrawRefreshLoopGlyph, s => s.RadarClockAutoSwitchModelEnabled));
-        all.Children.Add(radar);
-
-        all.Children.Add(BuildRadialAllCodexSettingsBranch());
-        RadialNode networkPower = NewBranch("all_network_power_test", "网络功耗测试", RadialSystemColor, this.DrawGaugeGlyph);
-        networkPower.Children.Add(NewSettingToggle("GfwProbeEnabled", "all_gfw_probe", "GFW 检测", RadialSystemColor, this.DrawChainLinkGlyph, s => s.GfwProbeEnabled));
-        networkPower.Children.Add(NewSettingToggle("AlertTestEnabled", "all_alert_test", "告警测试", RadialAdvancedColor, this.DrawBeakerGlyph, s => s.AlertTestEnabled));
-        networkPower.Children.Add(NewSettingToggle("ForceShowForegroundFpsEnabled", "all_fps", "显示 FPS", RadialAdvancedColor, this.DrawGaugeGlyph, s => s.ForceShowForegroundFpsEnabled));
-        networkPower.Children.Add(NewSettingToggle("OperationSettingsLogicExtensionEnabled", "all_settings_logic_extension", "设置逻辑扩展", RadialSettingsColor, this.DrawTogglesGlyph, s => s.OperationSettingsLogicExtensionEnabled));
-        all.Children.Add(networkPower);
-
-        return all;
-    }
-
-    private RadialNode BuildRadialAllCodexSettingsBranch()
-    {
-        RadialNode codex = NewBranch("all_codex", "Codex 设置", RadialAdvancedColor, this.DrawPieWedgeGlyph);
-
-        RadialNode ai = NewBranch("all_codex_ai", "AI 阻断", RadialAdvancedColor, this.DrawChainLinkGlyph);
-        ai.Children.Add(NewSettingToggle("AiRequestProtectionAutoEnabled", "all_ai_auto_block", "自动阻断", RadialAdvancedColor, this.DrawChainLinkGlyph, s => s.AiRequestProtectionAutoEnabled));
-        ai.Children.Add(NewToggle(
-            "all_ai_manual_block",
-            "手动阻断",
-            RadialAdvancedColor,
-            this.DrawChainLinkGlyph,
-            () => this.CurrentSettings.AiRequestProtectionManualBlockEnabled,
-            ExecuteRadialLinkBlockToggle,
-            () => this.CurrentSettings.AiRequestProtectionManualBlockEnabled ? "点击关闭链接阻断" : "点击开启链接阻断"));
-        codex.Children.Add(ai);
-
-        RadialNode link = NewBranch("all_codex_link", "Codex 链路", RadialAdvancedColor, this.DrawChainLinkGlyph);
-        link.Children.Add(NewSettingToggle("CodexRadarPublicJsonEnabled", "all_codex_public_json", "公开 JSON", RadialAdvancedColor, this.DrawChainLinkGlyph, s => s.CodexRadarPublicJsonEnabled));
-        link.Children.Add(NewSettingToggle("CodexRadarHtmlFallbackEnabled", "all_codex_html", "HTML 回退", RadialAdvancedColor, this.DrawAppWindowGlyph, s => s.CodexRadarHtmlFallbackEnabled));
-        link.Children.Add(NewSettingToggle("CodexRadarRssFallbackEnabled", "all_codex_rss", "RSS 提醒", RadialAdvancedColor, this.DrawRefreshLoopGlyph, s => s.CodexRadarRssFallbackEnabled));
-        codex.Children.Add(link);
-
-        RadialNode quotaPlan = NewBranch("all_codex_quota_plan", "额度计划", RadialAdvancedColor, this.DrawPieWedgeGlyph);
-        quotaPlan.Children.Add(NewToggle(
-            "all_quota_plan_enabled",
-            "启用计划",
-            RadialAdvancedColor,
-            this.DrawPieWedgeGlyph,
-            () => this.CurrentSettings.CodexQuotaPlanEnabled,
-            ExecuteRadialQuotaPlanToggle,
-            () => this.CurrentSettings.CodexQuotaPlanEnabled ? "点击关闭额度计划" : "点击开启额度计划"));
-        quotaPlan.Children.Add(NewSettingToggle("CodexQuotaPlanAutoResumePausedGoals", "all_quota_auto_resume", "恢复上次", RadialAdvancedColor, this.DrawRestartLoopGlyph, s => s.CodexQuotaPlanAutoResumePausedGoals));
-        codex.Children.Add(quotaPlan);
-
-        RadialNode protection = NewBranch("all_codex_quota_protection", "额度保护", RadialAdvancedColor, this.DrawBatterySparkGlyph);
+        RadialNode protection = NewBranch("all_codex_quota_protection", "额度保护", RadialBatteryColor, this.DrawBatterySparkGlyph);
         protection.Children.Add(NewSettingToggle("CodexQuotaDueResetProtectionEnabled", "all_quota_due_reset", "到期重置", RadialAdvancedColor, this.DrawRefreshLoopGlyph, s => s.CodexQuotaDueResetProtectionEnabled));
         protection.Children.Add(NewSettingToggle("CodexQuotaRssResetProtectionEnabled", "all_quota_rss_reset", "RSS 重置", RadialAdvancedColor, this.DrawRefreshLoopGlyph, s => s.CodexQuotaRssResetProtectionEnabled));
         protection.Children.Add(NewSettingToggle("CodexQuotaProviderZeroDropProtectionEnabled", "all_quota_zero_drop", "零值保护", RadialAdvancedColor, this.DrawBatterySparkGlyph, s => s.CodexQuotaProviderZeroDropProtectionEnabled));
-        protection.Children.Add(NewSettingToggle("CodexQuotaDuplicateSameBalanceRingProtectionEnabled", "all_quota_same_ring", "保留消耗环", RadialAdvancedColor, this.DrawPieWedgeGlyph, s => s.CodexQuotaDuplicateSameBalanceRingProtectionEnabled));
-        protection.Children.Add(NewSettingToggle("CodexQuotaProviderFiveHourEarlyResetSpikeProtectionEnabled", "all_quota_five_spike", "5h 提前保护", RadialAdvancedColor, this.DrawGaugeGlyph, s => s.CodexQuotaProviderFiveHourEarlyResetSpikeProtectionEnabled));
+        protection.Children.Add(NewSettingToggle("CodexQuotaDuplicateSameBalanceRingProtectionEnabled", "all_quota_same_ring", "保留用量环", RadialAdvancedColor, this.DrawPieWedgeGlyph, s => s.CodexQuotaDuplicateSameBalanceRingProtectionEnabled));
+        protection.Children.Add(NewSettingToggle("CodexQuotaProviderFiveHourEarlyResetSpikeProtectionEnabled", "all_quota_five_spike", "5h 防突增", RadialAdvancedColor, this.DrawGaugeGlyph, s => s.CodexQuotaProviderFiveHourEarlyResetSpikeProtectionEnabled));
         protection.Children.Add(NewSettingToggle("CodexQuotaProviderWeeklySpikeProtectionEnabled", "all_quota_week_spike", "周突增保护", RadialAdvancedColor, this.DrawGaugeGlyph, s => s.CodexQuotaProviderWeeklySpikeProtectionEnabled));
         protection.Children.Add(NewSettingToggle("CodexQuotaStrictFiveHourResetBoundaryEnabled", "all_quota_strict_5h", "严格 5h", RadialAdvancedColor, this.DrawWrenchGlyph, s => s.CodexQuotaStrictFiveHourResetBoundaryEnabled));
         protection.Children.Add(NewSettingToggle("CodexQuotaWeeklyBaselineAutoRepairEnabled", "all_quota_week_repair", "周基线修复", RadialAdvancedColor, this.DrawWrenchGlyph, s => s.CodexQuotaWeeklyBaselineAutoRepairEnabled));
-        codex.Children.Add(protection);
+        roots.Add(protection);
 
-        RadialNode tests = NewBranch("all_codex_tests", "健康测试", RadialAdvancedColor, this.DrawBeakerGlyph);
-        tests.Children.Add(NewSettingToggle("CodexRadarRandomTestEnabled", "all_codex_random", "随机健康", RadialAdvancedColor, this.DrawSparkleGlyphFour, s => s.CodexRadarRandomTestEnabled));
-        tests.Children.Add(NewSettingToggle("CodexRadarRandomTestAutoRefresh", "all_codex_random_auto", "自动轮换", RadialAdvancedColor, this.DrawRefreshLoopGlyph, s => s.CodexRadarRandomTestAutoRefresh));
-        codex.Children.Add(tests);
+        RadialNode radar = NewBranch("all_radar_common", "数据探测", RadialAssistColor, this.DrawSparkleGlyphFour);
+        radar.Children.Add(NewSettingToggle("RadarClockAutoSwitchModelEnabled", "all_radar_auto_model", "自动模型", RadialAssistColor, this.DrawRefreshLoopGlyph, s => s.RadarClockAutoSwitchModelEnabled));
+        radar.Children.Add(NewSettingToggle("CodexRadarPublicJsonEnabled", "all_codex_public_json", "公开 JSON", RadialAdvancedColor, this.DrawChainLinkGlyph, s => s.CodexRadarPublicJsonEnabled));
+        radar.Children.Add(NewSettingToggle("CodexRadarHtmlFallbackEnabled", "all_codex_html", "HTML 回退", RadialAdvancedColor, this.DrawAppWindowGlyph, s => s.CodexRadarHtmlFallbackEnabled));
+        radar.Children.Add(NewSettingToggle("CodexRadarRssFallbackEnabled", "all_codex_rss", "RSS 提醒", RadialAdvancedColor, this.DrawRefreshLoopGlyph, s => s.CodexRadarRssFallbackEnabled));
+        radar.Children.Add(NewSettingToggle("CodexRadarRandomTestEnabled", "all_codex_random", "随机健康", RadialAdvancedColor, this.DrawSparkleGlyphFour, s => s.CodexRadarRandomTestEnabled));
+        radar.Children.Add(NewSettingToggle("CodexRadarRandomTestAutoRefresh", "all_codex_random_auto", "自动轮换", RadialAdvancedColor, this.DrawRefreshLoopGlyph, s => s.CodexRadarRandomTestAutoRefresh));
+        radar.Children.Add(NewSettingToggle("GfwProbeEnabled", "all_gfw_probe", "GFW 检测", RadialSystemColor, this.DrawChainLinkGlyph, s => s.GfwProbeEnabled));
+        roots.Add(radar);
 
-        return codex;
+        RadialNode startup = NewBranch("all_system", "启动显示", RadialSystemColor, this.DrawAppWindowGlyph);
+        startup.Children.Add(NewSettingToggle("StartupEnabled", "all_startup", "开机启动", RadialSystemColor, this.DrawPowerRingGlyph, s => s.StartupEnabled, true, "此操作会修改当前用户的 Windows 开机启动项。确定继续？"));
+        startup.Children.Add(NewSettingToggle("VisibilityOverlapIgnoresOperationPanelEnabled", "all_overlap_ignore", "忽略遮挡", RadialSystemColor, this.DrawAppWindowGlyph, s => s.VisibilityOverlapIgnoresOperationPanelEnabled));
+        startup.Children.Add(NewSettingToggle("FallbackDisconnectedDisplaysEnabled", "all_display_fallback", "显示器回退", RadialSystemColor, this.DrawAppWindowGlyph, s => s.FallbackDisconnectedDisplaysEnabled));
+        startup.Children.Add(NewSettingToggle("ResolutionCompatibilityModeEnabled", "all_resolution_compat", "分辨率兼容", RadialSystemColor, (g, r) => DrawTileGridGlyph(g, r, 2), s => s.ResolutionCompatibilityModeEnabled));
+        startup.Children.Add(NewSettingToggle("SeelenDockForegroundPulseEnabled", "all_seelen_pulse", "Dock 拉前", RadialPowerColor, this.DrawDockChevronGlyph, s => s.SeelenDockForegroundPulseEnabled));
+        startup.Children.Add(NewSettingToggle("WinDRecoveryPulseEnabled", "all_wind_recovery", "Win+D 恢复", RadialPowerColor, this.DrawRestartLoopGlyph, s => s.WinDRecoveryPulseEnabled));
+        startup.Children.Add(NewSettingToggle("PowerResumeRestartEnabled", "all_resume_restart", "唤醒重启", RadialPowerColor, this.DrawRestartLoopGlyph, s => s.PowerResumeRestartEnabled));
+        roots.Add(startup);
+
+        RadialNode radial = NewBranch("all_radial", "星盘调试", RadialSettingsColor, this.DrawTogglesGlyph);
+        radial.Children.Add(NewSettingToggle("OperationRadialKeepOpenAfterLeafClickEnabled", "all_radial_leaf_keepopen", "保持展开", RadialSettingsColor, this.DrawTogglesGlyph, s => s.OperationRadialKeepOpenAfterLeafClickEnabled));
+        radial.Children.Add(NewSettingToggle("OperationSettingsLogicExtensionEnabled", "all_settings_logic_extension", "扩展菜单", RadialSettingsColor, this.DrawTogglesGlyph, s => s.OperationSettingsLogicExtensionEnabled));
+        radial.Children.Add(NewSettingToggle("AlertTestEnabled", "all_alert_test", "告警测试", RadialAdvancedColor, this.DrawBeakerGlyph, s => s.AlertTestEnabled));
+        radial.Children.Add(NewSettingToggle("ForceShowForegroundFpsEnabled", "all_fps", "显示 FPS", RadialAdvancedColor, this.DrawGaugeGlyph, s => s.ForceShowForegroundFpsEnabled));
+        roots.Add(radial);
     }
 
     private RadialNode NewSettingToggle(
@@ -605,7 +497,7 @@ internal sealed partial class OperationForm
         foreach (string id in this.radialSelectionPathIds)
         {
             RadialNode found = siblings.Find(n => n.Id == id);
-            if (found == null)
+            if (found == null || !found.IsBranch)
             {
                 break;
             }
@@ -654,33 +546,28 @@ internal sealed partial class OperationForm
             levelNodeLists.Add(resolvedPath[i].Children);
         }
 
-        int itemSize = GetSmallButtonSize();
-        float coreRadius = coreSize / 2.0f;
-        float radius = coreRadius;
-        List<float> radii = new List<float>();
-        foreach (List<RadialNode> nodes in levelNodeLists)
-        {
-            radius += radii.Count == 0 ? coreSize * RadialGapScale + itemSize / 2f
-                : itemSize * (1f + RadialGapScale);
-            // Adjacent centers are a chord apart. Reserve their diameter even on dense rings.
-            if (nodes.Count > 1)
-                radius = Math.Max(radius, (float)(itemSize * RadialMinItemSpacingScale / (2 * Math.Sin(Math.PI / nodes.Count))));
-            radii.Add(radius);
-        }
-
-        float diameter = 2 * (radius + itemSize / 2f + margin + itemSize * 0.12f);
-        int side = Math.Min((int)Math.Ceiling(diameter), Math.Min(4000, Math.Min(this.radialScreenBounds.Width, this.radialScreenBounds.Height)));
-        float fit = Math.Min(1f, side / diameter);
+        // Reserve the outer ring even before it opens when fitting to the display. This keeps
+        // the first ring under the pointer on smaller screens and at high DPI.
+        // Four-character labels and a switch need room even at the smallest scale override.
+        float itemSize = Math.Max(72, S(48 + this.CurrentSettings.OperationButtonSize * 0.45f));
+        float coreDiameter = itemSize * 1.10f;
+        float rootRadius = Math.Max((coreDiameter + itemSize) / 2f + itemSize * RadialGapScale,
+            (float)(itemSize * RadialMinItemSpacingScale / (2 * Math.Sin(Math.PI / levelNodeLists[0].Count))));
+        float step = itemSize * (1f + RadialGapScale);
+        float padding = itemSize * 0.68f + margin;
+        int limit = Math.Min(4000, Math.Min(this.radialScreenBounds.Width, this.radialScreenBounds.Height));
+        float fit = Math.Min(1f, limit / (2 * (rootRadius + step + padding)));
+        int side = Math.Min(limit, (int)Math.Ceiling(2 * (rootRadius + step * (levelNodeLists.Count - 1) + padding) * fit));
         float center = side / 2f;
-        float core = coreSize * fit;
+        float core = coreDiameter * fit;
         float item = itemSize * fit;
         layout.WindowSize = new Size(side, side);
         layout.Core = new RectangleF(center - core / 2f, center - core / 2f, core, core);
-        for (int level = 0; level < radii.Count; level++)
+        for (int level = 0; level < levelNodeLists.Count; level++)
         {
             List<RadialNode> nodes = levelNodeLists[level];
             RectangleF[] rects = new RectangleF[nodes.Count];
-            float distance = radii[level] * fit * this.radialSpread;
+            float distance = (rootRadius + step * level) * fit * this.radialSpread;
             for (int i = 0; i < nodes.Count; i++)
             {
                 double angle = 2 * Math.PI * i / nodes.Count - Math.PI / 2;
@@ -709,7 +596,7 @@ internal sealed partial class OperationForm
             RadialLevelLayout ll = layout.Levels[levelIdx];
             for (int i = 0; i < ll.Rects.Length; i++)
             {
-                if (ll.Rects[i].Contains(point.X, point.Y))
+                if (ContainsRadialPoint(ll.Rects[i], point))
                 {
                     return new RadialHitResult { Kind = RadialHitKind.Item, Level = levelIdx, Index = i, Node = ll.Nodes[i] };
                 }
@@ -721,7 +608,14 @@ internal sealed partial class OperationForm
 
     private static bool IsPointInRadialCore(RadialLayout layout, Point point)
     {
-        return layout != null && layout.Core.Contains(point.X, point.Y);
+        return layout != null && ContainsRadialPoint(layout.Core, point);
+    }
+
+    private static bool ContainsRadialPoint(RectangleF rect, Point point)
+    {
+        float dx = point.X - (rect.Left + rect.Width / 2f);
+        float dy = point.Y - (rect.Top + rect.Height / 2f);
+        return dx * dx + dy * dy <= rect.Width * rect.Width / 4f;
     }
 
     private void HandleRadialMouseMove(MouseEventArgs e)
@@ -872,7 +766,7 @@ internal sealed partial class OperationForm
     internal void OpenRadialMenu()
     {
         if (this.radialMenuOpen || this.displaySuspended || this.hiddenForFullscreen || this.hiddenForBurnIn || this.formClosing) return;
-        this.radialSpread = 0.35f;
+        this.radialSpread = RadialInitialSpread;
         this.radialOpening.Restart();
         PrepareForRadialOverlayShow();
         this.radialMenuOpen = true;
@@ -1131,6 +1025,19 @@ internal sealed partial class OperationForm
         RadialLayout layout = ComputeRadialLayout();
         if (!this.radialMenuOpen) return;
 
+        // Grayscale anti-aliasing works on an alpha-composited surface, including bright desktops.
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+        int alpha = GetBackgroundOpacityAlpha();
+        float edge = Math.Max(2f, this.LayerScale * 2);
+        float d = layout.WindowSize.Width - 2 * edge;
+        RectangleF disc = new RectangleF(edge, edge, d, d);
+        using (SolidBrush surface = new SolidBrush(Color.FromArgb(ScaleAlpha(243, alpha), 11, 18, 30)))
+        using (Pen rim = new Pen(Color.FromArgb(ScaleAlpha(190, alpha), 93, 119, 148), Math.Max(1f, this.LayerScale)))
+        {
+            g.FillEllipse(surface, disc);
+            g.DrawEllipse(rim, disc);
+        }
+
         List<RadialNode> resolvedPath = ResolveSelectionPath();
 
         for (int levelIdx = 0; levelIdx < layout.Levels.Count; levelIdx++)
@@ -1152,7 +1059,7 @@ internal sealed partial class OperationForm
             }
         }
 
-        DrawRadialCore(g, layout.Core, resolvedPath);
+        DrawRadialCore(g, layout.Core);
     }
 
     // Gray "rail" connecting every sibling within one level, in the same angular order they're
@@ -1167,8 +1074,7 @@ internal sealed partial class OperationForm
             g.DrawEllipse(pen, cx - radius, cy - radius, 2 * radius, 2 * radius);
     }
 
-    // Light-green breadcrumb: core -> selected L1 -> selected L2 -> ... tracing the active drill path
-    // across however many rings are currently open.
+    // The active spoke links the close button to the current group.
     private void DrawRadialPathConnectors(Graphics g, RadialLayout layout, List<RadialNode> resolvedPath)
     {
         if (resolvedPath.Count == 0)
@@ -1177,7 +1083,7 @@ internal sealed partial class OperationForm
         }
 
         PointF previous = new PointF(layout.Core.X + layout.Core.Width / 2.0f, layout.Core.Y + layout.Core.Height / 2.0f);
-        Color lineColor = DesignTokens.WithAlpha(Color.FromArgb(150, 235, 180), ScaleAlpha(190, GetBackgroundOpacityAlpha()));
+        Color lineColor = DesignTokens.WithAlpha(RadialSelectedColor, ScaleAlpha(190, GetBackgroundOpacityAlpha()));
         using (Pen pen = new Pen(lineColor, Math.Max(1.3f, 1.8f * this.LayerScale)))
         {
             for (int levelIdx = 0; levelIdx < resolvedPath.Count; levelIdx++)
@@ -1197,209 +1103,101 @@ internal sealed partial class OperationForm
         }
     }
 
-    // Fill precedence: unavailable > busy > toggle-state (green/red) > selected-on-path (blue) >
-    // plain category tint.
     private void DrawRadialNode(Graphics g, RectangleF rect, RadialNode node, bool selected, bool hovered, bool pressed)
     {
-        if (rect.Width <= 0.0f || rect.Height <= 0.0f)
-        {
-            return;
-        }
-
         bool unavailable = node.IsUnavailable != null && node.IsUnavailable();
         bool busy = node.IsBusy != null && node.IsBusy();
-        bool isToggle = node.GetToggleState != null;
-        bool toggleOn = isToggle && node.GetToggleState();
-
-        int backgroundAlpha = GetBackgroundOpacityAlpha();
-        double hover = hovered ? 1.0 : 0.0;
-        double press = pressed ? 1.0 : 0.0;
-        int fillAlpha = ScaleAlpha(ClampByte((int)Math.Round(60 + hover * 52 + press * 34)), backgroundAlpha);
-        int outlineAlpha = ScaleAlpha(ClampByte((int)Math.Round(46 + hover * 68 + press * 38)), backgroundAlpha);
-
-        Color fill;
-        Color border;
-        bool blueSelected = false;
-        if (unavailable)
+        bool? state = node.GetToggleState == null ? (bool?)null : node.GetToggleState();
+        Color accent = unavailable ? DesignTokens.Colors.GlyphMuted : busy ? DesignTokens.Colors.Warning :
+            state.HasValue ? (state.Value ? DesignTokens.Colors.Success : DesignTokens.Colors.Danger) :
+            selected ? RadialSelectedColor : node.BaseColor;
+        Color fill = unavailable ? Color.FromArgb(26, 32, 42) : pressed ? Color.FromArgb(19, 40, 63) :
+            hovered ? Color.FromArgb(49, 76, 104) : selected ? Color.FromArgb(23, 66, 111) : Color.FromArgb(29, 42, 60);
+        float stroke = Math.Max(1f, rect.Width * (selected || hovered ? 0.032f : 0.016f));
+        using (SolidBrush surface = new SolidBrush(DesignTokens.WithAlpha(fill, GetBackgroundOpacityAlpha())))
+        using (Pen border = new Pen(DesignTokens.WithAlpha(accent, hovered || selected ? 255 : 164), stroke))
         {
-            fill = DesignTokens.WithAlpha(DesignTokens.Colors.Control, ScaleAlpha(34, backgroundAlpha));
-            border = DesignTokens.White(outlineAlpha);
-        }
-        else if (busy)
-        {
-            fill = DesignTokens.WithAlpha(DesignTokens.Colors.Warning, ScaleAlpha(ClampByte((int)Math.Round(46 + hover * 40)), backgroundAlpha));
-            border = DesignTokens.White(outlineAlpha);
-        }
-        else if (isToggle)
-        {
-            Color toggleColor = toggleOn ? DesignTokens.Colors.Success : DesignTokens.Colors.Danger;
-            fill = DesignTokens.WithAlpha(MutedCategoryTint(toggleColor), fillAlpha);
-            border = DesignTokens.WithAlpha(toggleColor, ScaleAlpha(190, backgroundAlpha));
-        }
-        else if (selected)
-        {
-            fill = DesignTokens.WithAlpha(MutedCategoryTint(RadialSelectedColor), ScaleAlpha(ClampByte((int)Math.Round(110 + hover * 40 + press * 24)), backgroundAlpha));
-            border = DesignTokens.WithAlpha(RadialSelectedColor, ScaleAlpha(220, backgroundAlpha));
-            blueSelected = true;
-        }
-        else
-        {
-            fill = DesignTokens.WithAlpha(MutedCategoryTint(node.BaseColor), fillAlpha);
-            border = DesignTokens.White(outlineAlpha);
+            g.FillEllipse(surface, rect);
+            g.DrawEllipse(border, rect);
+            if (node.IsBranch)
+            {
+                // The short cap marks buttons that open a group. Direct actions have no cap.
+                border.Color = accent;
+                border.Width = rect.Width * 0.045f;
+                border.StartCap = border.EndCap = LineCap.Round;
+                g.DrawArc(border, rect, 248f, 44f);
+            }
         }
 
-        using (SolidBrush brush = new SolidBrush(fill))
-        {
-            g.FillEllipse(brush, rect);
-        }
+        DrawRadialContent(g, rect, busy ? "处理中" : node.Label, node.DrawIcon, state, accent, unavailable);
+    }
 
-        using (Pen pen = new Pen(border, Math.Max(1.0f, (blueSelected ? 1.6f : 1.0f) * this.LayerScale)))
+    private void DrawRadialContent(Graphics g, RectangleF rect, string label, Action<Graphics, RectangleF> drawIcon,
+        bool? state, Color accent, bool unavailable)
+    {
+        float d = rect.Width;
+        float cx = rect.Left + d / 2f;
+        float gap = d * 0.035f;
+        float iconSize = d * (state.HasValue ? 0.26f : 0.34f);
+        float trackHeight = state.HasValue ? d * 0.145f : 0;
+        using (StringFormat format = new StringFormat(StringFormat.GenericTypographic))
+        using (SolidBrush text = new SolidBrush(unavailable ? Color.FromArgb(169, 180, 194) : Color.FromArgb(247, 250, 255)))
         {
+            format.FormatFlags |= StringFormatFlags.NoWrap;
+            format.Alignment = StringAlignment.Center;
+            Font font = this.fontCache.GetUi((float)Math.Round(d * 0.185f), FontStyle.Bold);
+            SizeF size = g.MeasureString(label, font, PointF.Empty, format);
+            float width = d * (state.HasValue ? 0.87f : 0.82f);
+            if (size.Width > width)
+            {
+                font = this.fontCache.GetUi((float)Math.Floor(font.Size * width / size.Width), FontStyle.Bold);
+                size = g.MeasureString(label, font, PointF.Empty, format);
+            }
+
+            float height = iconSize + gap + size.Height + (state.HasValue ? gap + trackHeight : 0);
+            float top = rect.Top + (d - height) / 2f;
+            drawIcon(g, new RectangleF(cx - iconSize / 2f, top, iconSize, iconSize));
+            top += iconSize + gap;
+            g.DrawString(label, font, text, new PointF(cx, top), format);
+
+            if (!state.HasValue) return;
+            top += size.Height + gap;
+            RectangleF track = new RectangleF(cx - trackHeight, top, 2 * trackHeight, trackHeight);
+            using (GraphicsPath path = RoundedRectangle(track, trackHeight / 2f))
+            using (SolidBrush brush = new SolidBrush(accent))
+            {
+                g.FillPath(brush, path);
+                float x = state.Value ? cx : track.Left;
+                float inset = trackHeight * 0.12f;
+                brush.Color = Color.FromArgb(10, 20, 32);
+                g.FillEllipse(brush, x + inset, top + inset, trackHeight - 2 * inset, trackHeight - 2 * inset);
+            }
+        }
+    }
+
+    private void DrawRadialCore(Graphics g, RectangleF rect)
+    {
+        Color seed = this.radialCorePressed ? Color.FromArgb(21, 39, 62) :
+            this.radialCoreHovered ? Color.FromArgb(58, 82, 112) : Color.FromArgb(37, 55, 80);
+        Color fill = ResolveRadialCoreSurfaceColor(seed, this.sideSurfacesHiddenByOperationToggle);
+        using (SolidBrush surface = new SolidBrush(DesignTokens.WithAlpha(fill, GetBackgroundOpacityAlpha())))
+        using (Pen pen = new Pen(DesignTokens.Colors.AccentBorder, Math.Max(1f, rect.Width * 0.018f)))
+        {
+            g.FillEllipse(surface, rect);
             g.DrawEllipse(pen, rect);
         }
-
-        if (node.IsBranch)
-        {
-            Color ringColor = blueSelected ? RadialSelectedColor : node.BaseColor;
-            using (Pen expandPen = new Pen(DesignTokens.WithAlpha(ringColor, ScaleAlpha(150, backgroundAlpha)), Math.Max(0.9f, 1.1f * this.LayerScale)))
-            {
-                g.DrawEllipse(expandPen, RectangleF.Inflate(rect, Math.Max(1.5f, rect.Width * 0.09f), Math.Max(1.5f, rect.Height * 0.09f)));
-            }
-        }
-
-        node.DrawIcon(g, GetIconRect(rect));
-
-        if (unavailable)
-        {
-            using (SolidBrush veil = new SolidBrush(DesignTokens.WithAlpha(DesignTokens.Colors.AppBackground, ScaleAlpha(116, backgroundAlpha))))
-            {
-                g.FillEllipse(veil, rect);
-            }
-        }
+        DrawRadialContent(g, rect, "收起", DrawRadialCloseGlyph, null, Color.Empty, false);
     }
 
-    private void DrawRadialCore(Graphics g, RectangleF rect, List<RadialNode> resolvedPath)
+    private static void DrawRadialCloseGlyph(Graphics g, RectangleF rect)
     {
-        if (rect.Width <= 0.0f || rect.Height <= 0.0f)
+        float inset = rect.Width * 0.19f;
+        rect.Inflate(-inset, -inset);
+        using (Pen pen = NewGlyphPen(Math.Max(1.5f, rect.Width * 0.14f)))
         {
-            return;
+            g.DrawLine(pen, rect.Left, rect.Top, rect.Right, rect.Bottom);
+            g.DrawLine(pen, rect.Left, rect.Bottom, rect.Right, rect.Top);
         }
-
-        int backgroundAlpha = GetBackgroundOpacityAlpha();
-        double hover = this.radialCoreHovered ? 1.0 : 0.0;
-        double press = this.radialCorePressed ? 1.0 : 0.0;
-        Color? tint = resolvedPath.Count > 0 ? (Color?)resolvedPath[0].BaseColor : null;
-
-        Color baseLightSeed = tint.HasValue
-            ? Lighten(MutedCategoryTint(tint.Value), 0.22)
-            : Color.FromArgb(250, 248, 244);
-        Color baseDeepSeed = tint.HasValue
-            ? Darken(MutedCategoryTint(tint.Value), 0.16)
-            : Color.FromArgb(214, 208, 198);
-        baseLightSeed = ResolveRadialCoreSurfaceColor(baseLightSeed, this.sideSurfacesHiddenByOperationToggle);
-        baseDeepSeed = ResolveRadialCoreSurfaceColor(baseDeepSeed, this.sideSurfacesHiddenByOperationToggle);
-
-        Color baseLight = DesignTokens.WithAlpha(
-            baseLightSeed,
-            ScaleAlpha(ClampByte((int)Math.Round(150 + hover * 60 + press * 30)), backgroundAlpha));
-        Color baseDeep = DesignTokens.WithAlpha(
-            baseDeepSeed,
-            ScaleAlpha(ClampByte((int)Math.Round(96 + hover * 40 + press * 24)), backgroundAlpha));
-
-        RectangleF outer = rect;
-        RectangleF ring = RectangleF.Inflate(rect, -Math.Max(1.5f, rect.Width * 0.09f), -Math.Max(1.5f, rect.Height * 0.09f));
-
-        using (GraphicsPath outerPath = new GraphicsPath())
-        {
-            outerPath.AddEllipse(outer);
-            using (PathGradientBrush glow = new PathGradientBrush(outerPath))
-            {
-                glow.CenterColor = DesignTokens.WithAlpha(baseLight, ScaleAlpha(200, backgroundAlpha));
-                glow.SurroundColors = new Color[] { DesignTokens.WithAlpha(baseDeep, 0) };
-                glow.FocusScales = new PointF(0.2f, 0.2f);
-                g.FillEllipse(glow, outer);
-            }
-        }
-
-        using (LinearGradientBrush fillBrush = new LinearGradientBrush(rect, baseLight, baseDeep, LinearGradientMode.ForwardDiagonal))
-        {
-            g.FillEllipse(fillBrush, ring);
-        }
-
-        using (Pen outerPen = new Pen(DesignTokens.WithAlpha(Color.White, ScaleAlpha(ClampByte((int)Math.Round(70 + hover * 60 + press * 30)), backgroundAlpha)), Math.Max(1.0f, this.LayerScale)))
-        {
-            g.DrawEllipse(outerPen, ring);
-        }
-
-        using (Pen hairline = new Pen(DesignTokens.WithAlpha(Color.White, ScaleAlpha(30, backgroundAlpha)), Math.Max(0.75f, 0.85f * this.LayerScale)))
-        {
-            g.DrawEllipse(hairline, RectangleF.Inflate(outer, -0.5f, -0.5f));
-        }
-
-        DrawRadialCoreGlyph(g, GetIconRect(ring), resolvedPath);
-        if (this.radialMenuOpen && resolvedPath.Count > 0)
-        {
-            DrawRadialCoreDepthDots(g, ring, resolvedPath.Count + 1);
-        }
-    }
-
-    private void DrawRadialCoreGlyph(Graphics g, RectangleF rect, List<RadialNode> resolvedPath)
-    {
-        if (resolvedPath.Count == 0)
-        {
-            DrawRadialBackChevronGlyph(g, rect);
-            return;
-        }
-
-        resolvedPath[0].DrawIcon(g, rect);
-    }
-
-    private void DrawRadialBackChevronGlyph(Graphics g, RectangleF rect)
-    {
-        float cx = rect.Left + rect.Width / 2.0f;
-        float cy = rect.Top + rect.Height / 2.0f;
-        float r = Math.Min(rect.Width, rect.Height) / 2.0f;
-        using (Pen pen = NewGlyphPen(Math.Max(1.5f, 2.0f * this.LayerScale)))
-        {
-            g.DrawLines(pen, new PointF[]
-            {
-                new PointF(cx + r * 0.42f, cy - r * 0.62f),
-                new PointF(cx - r * 0.46f, cy),
-                new PointF(cx + r * 0.42f, cy + r * 0.62f)
-            });
-        }
-    }
-
-    // Small progress dots along the core's bottom edge, one per currently-open ring, so "how deep am
-    // I" is legible at a glance without needing to fit text inside a small circle.
-    private void DrawRadialCoreDepthDots(Graphics g, RectangleF ringRect, int visibleLevels)
-    {
-        float cx = ringRect.Left + ringRect.Width / 2.0f;
-        float cy = ringRect.Top + ringRect.Height / 2.0f;
-        float r = Math.Min(ringRect.Width, ringRect.Height) / 2.0f;
-        float dotR = Math.Max(1.3f, r * 0.11f);
-        double spanDeg = 64.0;
-        double startDeg = 90.0 - spanDeg / 2.0;
-        using (SolidBrush dotBrush = new SolidBrush(DesignTokens.Glyph(250)))
-        {
-            for (int i = 0; i < visibleLevels; i++)
-            {
-                double t = visibleLevels == 1 ? 0.5 : (double)i / (visibleLevels - 1);
-                double angleDeg = startDeg + t * spanDeg;
-                double angleRad = angleDeg * Math.PI / 180.0;
-                float dx = cx + (float)Math.Cos(angleRad) * r * 0.82f;
-                float dy = cy + (float)Math.Sin(angleRad) * r * 0.82f;
-                g.FillEllipse(dotBrush, dx - dotR, dy - dotR, dotR * 2.0f, dotR * 2.0f);
-            }
-        }
-    }
-
-    private static Color Lighten(Color c, double amount)
-    {
-        int r = (int)Math.Round(c.R + (255 - c.R) * amount);
-        int g = (int)Math.Round(c.G + (255 - c.G) * amount);
-        int b = (int)Math.Round(c.B + (255 - c.B) * amount);
-        return Color.FromArgb(ClampByte(r), ClampByte(g), ClampByte(b));
     }
 
     private static Color Darken(Color c, double amount)
@@ -1416,16 +1214,6 @@ internal sealed partial class OperationForm
         // of layout, hit-testing and click routing ensures the radial expansion remains available as
         // the sole control surface while both edge groups are physically hidden.
         return sideSurfacesHidden ? Darken(color, 0.48) : color;
-    }
-
-    // Blends a category hue into a warm-neutral base at restrained saturation, matching the
-    // project's "no peak-white/saturated fills" convention even though Classic isn't OLED-only.
-    private static Color MutedCategoryTint(Color categoryColor)
-    {
-        int r = (int)Math.Round(categoryColor.R * 0.40 + 233.0 * 0.60);
-        int g = (int)Math.Round(categoryColor.G * 0.40 + 228.0 * 0.60);
-        int b = (int)Math.Round(categoryColor.B * 0.40 + 220.0 * 0.60);
-        return Color.FromArgb(ClampByte(r), ClampByte(g), ClampByte(b));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1896,8 +1684,14 @@ internal sealed partial class OperationForm
         try
         {
             List<RadialNode> roots = form.GetRadialRoots();
-            AssertSelfTest(roots.Count >= 1 && roots.Count <= 3, "radial root category count is within the level-1 cap of 3");
-            AssertRadialSiblingCaps(roots, 1, "root");
+            AssertSelfTest(roots.Count == 6 && roots[0].Id == "normal_settings" && !roots[0].IsBranch,
+                "program settings opens directly from the top of the basic ring");
+            AssertSelfTest(FindRadialNode(roots, "ai").Children.Count == 2, "basic AI controls stay available");
+            AssertSelfTest(FindRadialNode(FindRadialNode(roots, "maintenance").Children, "ctf_restart") != null,
+                "maintenance includes input service restart");
+            AssertSelfTest(FindRadialNode(form.BuildRadialRoots(false), "power_menu") != null &&
+                FindRadialNode(form.BuildRadialRoots(true), "power").Children.Count == 3,
+                "battery controls are grouped only on supported devices");
 
             form.radialMenuOpen = true;
             form.radialSelectionPathIds = new List<string>();
@@ -1911,59 +1705,47 @@ internal sealed partial class OperationForm
             AssertSelfTest(!IsPointInRadialCore(rootLayout, outsideCore), "radial core hit test should reject points outside the core");
             AssertRadialRings(rootLayout);
 
-            form.radialSelectionPathIds = new List<string> { "settings" };
-            RadialLayout settingsLayout = form.ComputeRadialLayout();
-            AssertSelfTest(settingsLayout.Levels.Count == 2, "the root ring stays visible alongside the settings children ring while drilling in");
-            AssertSelfTest(settingsLayout.Levels[1].Nodes.Count == 3, "settings has three children");
-            AssertSelfTest(settingsLayout.Levels[1].Nodes.Exists(n => n.Id == "special_settings"), "settings children include the special-settings branch");
-            AssertRadialRings(settingsLayout);
-
             form.CurrentSettings.OperationSettingsLogicExtensionEnabled = true;
-            form.cachedRadialRoots = null;
             roots = form.GetRadialRoots();
-            AssertRadialSiblingCaps(roots, 1, "extended root");
-            RadialNode settingsRoot = FindRadialNode(roots, "settings");
-            AssertSelfTest(settingsRoot != null, "extended roots include settings");
-            AssertSelfTest(settingsRoot.Children.Count == 5, "settings has five children when settings logic extension is enabled");
-            AssertSelfTest(settingsRoot.Children[0].Id == "normal_settings", "extended settings keeps normal settings first");
-            AssertSelfTest(settingsRoot.Children[1].Id == "special_settings", "extended settings keeps special settings second");
-            AssertSelfTest(settingsRoot.Children[2].Id == "windows_settings", "extended settings keeps Windows settings third");
-            AssertSelfTest(FindRadialNode(settingsRoot.Children, "common_logic") != null, "extended settings include the common logic branch");
-            AssertSelfTest(FindRadialNode(settingsRoot.Children, "all_settings") != null, "extended settings include the all settings branch");
-            AssertRadialSettingToggleCatalog();
-
-            form.radialSelectionPathIds = new List<string> { "settings" };
-            RadialLayout extendedSettingsLayout = form.ComputeRadialLayout();
-            AssertSelfTest(extendedSettingsLayout.Levels.Count == 2, "extended settings ring stays visible alongside the root ring");
-            AssertSelfTest(extendedSettingsLayout.Levels[1].Nodes.Count == 5, "extended settings layout shows five settings children");
-            AssertRadialRings(extendedSettingsLayout);
-
-            form.radialSelectionPathIds = new List<string> { "settings", "all_settings", "all_codex", "all_codex_quota_protection" };
-            RadialLayout quotaProtectionLayout = form.ComputeRadialLayout();
-            AssertSelfTest(quotaProtectionLayout.Levels.Count == 5, "deep all-settings quota protection path renders all open rings");
-            AssertSelfTest(quotaProtectionLayout.Levels[4].Nodes.Count == 8, "quota protection branch keeps related switches together");
-            AssertRadialRings(quotaProtectionLayout);
-
+            AssertSelfTest(roots.Count == 10 && FindRadialNode(roots, "all_codex_quota_protection").Children.Count == 8,
+                "extended ring exposes quota protection directly");
+            AssertRadialSettingToggleCatalog(roots);
+            form.radialScreenBounds = new Rectangle(0, 0, 1280, 720);
+            form.CurrentSettings.OperationButtonSize = WidgetSettings.MaxOperationButtonSize;
+            form.SetLayerScale(2f);
+            RadialLayout first = form.ComputeRadialLayout();
+            AssertRadialRings(first);
+            form.radialSpread = RadialInitialSpread;
+            AssertRadialRings(form.ComputeRadialLayout());
+            form.radialSpread = 1f;
+            foreach (RadialNode group in roots)
+            {
+                if (!group.IsBranch) continue;
+                form.radialSelectionPathIds = new List<string> { group.Id };
+                RadialLayout expanded = form.ComputeRadialLayout();
+                AssertSelfTest(expanded.Levels.Count == 2 && expanded.WindowSize.Height <= 720 &&
+                    Math.Abs(expanded.Levels[0].Rects[0].Width - first.Levels[0].Rects[0].Width) < 0.01f,
+                    "opening " + group.Id + " fits the display without resizing the first ring");
+                AssertRadialRings(expanded);
+                foreach (RadialLevelLayout ring in expanded.Levels)
+                {
+                    for (int i = 0; i < ring.Rects.Length; i++)
+                    {
+                        RectangleF r = ring.Rects[i];
+                        Point p = Point.Round(new PointF(r.Left + r.Width / 2f, r.Top + r.Height / 2f));
+                        AssertSelfTest(form.RadialHitTest(p).Node == ring.Nodes[i] &&
+                            !ContainsRadialPoint(r, Point.Round(r.Location)), "hit area matches round button " + ring.Nodes[i].Id);
+                    }
+                }
+            }
+            form.radialSelectionPathIds = new List<string> { "all_radial" };
             form.CurrentSettings.OperationSettingsLogicExtensionEnabled = false;
-            form.cachedRadialRoots = null;
-            form.radialSelectionPathIds = new List<string> { "settings", "special_settings" };
-            RadialLayout specialLayout = form.ComputeRadialLayout();
-            AssertSelfTest(specialLayout.Levels.Count == 3, "all three rings stay visible when drilled to special settings");
-            AssertSelfTest(specialLayout.Levels[2].Nodes.Count == 3, "special settings has three leaves");
-            AssertSelfTest(specialLayout.Levels[2].Nodes.Exists(n => n.Id == "ctf_restart"), "special settings includes CTF restart");
-            AssertRadialRings(specialLayout);
+            AssertSelfTest(form.ComputeRadialLayout().Levels.Count == 1 && form.radialSelectionPathIds.Count == 0,
+                "disabling extended settings removes the stale active group");
+            form.radialSelectionPathIds = new List<string> { "system", "does_not_exist" };
+            AssertSelfTest(form.ResolveSelectionPath().Count == 1 && form.radialSelectionPathIds.Count == 1,
+                "resolving a stale path also trims the stored id list");
 
-            List<RadialNode> resolved = form.ResolveSelectionPath();
-            AssertSelfTest(
-                resolved.Count == 2 && resolved[0].Id == "settings" && resolved[1].Id == "special_settings",
-                "resolved selection path matches the stored id chain");
-
-            form.radialSelectionPathIds = new List<string> { "settings", "does_not_exist" };
-            List<RadialNode> truncated = form.ResolveSelectionPath();
-            AssertSelfTest(truncated.Count == 1 && truncated[0].Id == "settings", "a stale selection id truncates the resolved path instead of throwing");
-            AssertSelfTest(form.radialSelectionPathIds.Count == 1, "resolving a stale path also trims the stored id list");
-
-            form.radialMenuOpen = true;
             form.CurrentSettings.OperationRadialIdleCollapseSeconds = WidgetSettings.DefaultOperationRadialIdleCollapseSeconds;
             form.radialLastInteractionUtc = DateTime.UtcNow.AddSeconds(-100);
             AssertSelfTest(form.ShouldRadialIdleCollapse(DateTime.UtcNow), "idle timeout elapsed should request a collapse");
@@ -2005,51 +1787,19 @@ internal sealed partial class OperationForm
         return null;
     }
 
-    private static void AssertRadialSiblingCaps(List<RadialNode> nodes, int level, string path)
+    private static void AssertRadialSettingToggleCatalog(List<RadialNode> roots)
     {
-        int cap = GetRadialSiblingCap(level);
-        AssertSelfTest(nodes.Count <= cap, "radial sibling count for " + path + " is within level " + level.ToString(CultureInfo.InvariantCulture) + " cap " + cap.ToString(CultureInfo.InvariantCulture));
-        for (int i = 0; i < nodes.Count; i++)
+        HashSet<string> ids = new HashSet<string>(StringComparer.Ordinal);
+        int switches = 0;
+        foreach (RadialNode root in roots)
         {
-            if (nodes[i].Children.Count > 0)
+            AssertSelfTest(ids.Add(root.Id), "unique group " + root.Id);
+            foreach (RadialNode child in root.Children)
             {
-                AssertRadialSiblingCaps(nodes[i].Children, level + 1, path + "/" + nodes[i].Id);
+                AssertSelfTest(!child.IsBranch && child.Execute != null && ids.Add(child.Id), "unique second-ring action " + child.Id);
+                if (child.GetToggleState != null) switches++;
             }
         }
-    }
-
-    private static int GetRadialSiblingCap(int level)
-    {
-        if (level <= 1)
-        {
-            return 3;
-        }
-
-        if (level == 2)
-        {
-            return 5;
-        }
-
-        if (level == 3)
-        {
-            return 7;
-        }
-
-        if (level == 4)
-        {
-            return 9;
-        }
-
-        if (level == 5)
-        {
-            return 11;
-        }
-
-        return 13;
-    }
-
-    private static void AssertRadialSettingToggleCatalog()
-    {
         HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
         string[] names = new string[]
         {
@@ -2085,6 +1835,7 @@ internal sealed partial class OperationForm
             "AlertTestEnabled"
         };
 
+        AssertSelfTest(switches == names.Length, "all setting toggles are reachable within two rings");
         for (int i = 0; i < names.Length; i++)
         {
             AssertSelfTest(seen.Add(names[i]), "radial setting toggle catalog has no duplicate property " + names[i]);
@@ -2103,9 +1854,14 @@ internal sealed partial class OperationForm
         AssertSelfTest(layout.WindowSize.Width == layout.WindowSize.Height && layout.Core.Left + layout.Core.Width / 2f == center &&
             layout.Core.Top + layout.Core.Height / 2f == center, "core remains at the center at every depth");
         RectangleF bounds = new RectangleF(PointF.Empty, layout.WindowSize);
+        float previousEdge = layout.Core.Width / 2f;
         foreach (RadialLevelLayout level in layout.Levels)
         {
             float radius = center - level.Rects[0].Top - level.Rects[0].Height / 2f;
+            float itemSize = level.Rects[0].Width;
+            AssertSelfTest(radius - itemSize / 2f > previousEdge && 2 * radius * Math.Sin(Math.PI / level.Rects.Length) > itemSize,
+                "adjacent buttons and rings do not overlap");
+            previousEdge = radius + itemSize / 2f;
             for (int i = 0; i < level.Rects.Length; i++)
             {
                 RectangleF rect = level.Rects[i];

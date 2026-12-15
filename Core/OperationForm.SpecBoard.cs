@@ -85,7 +85,7 @@ internal sealed partial class OperationForm
             AssertSelfTest(!form.radialMenuOpen, "radial menu starts closed for immediate-click test");
             form.OpenRadialMenu();
             form.AssertCenteredRadialWindow();
-            form.radialSelectionPathIds.Add("settings");
+            form.radialSelectionPathIds.Add("system");
             form.ApplyRadialSizeAndPosition();
             form.AssertCenteredRadialWindow();
             form.HandleOperationEntryMouseUp(OperationEntryClickTarget.RadialCore);
@@ -94,8 +94,8 @@ internal sealed partial class OperationForm
             AssertSelfTest(form.radialMenuOpen && !form.coreCloseTimer.Enabled, "double-click cancels dismissal");
             AssertSelfTest(sideSurfacesHidden, "radial core double click physically hides side surfaces through the host");
             AssertSelfTest(form.sideSurfacesHiddenByOperationToggle, "radial core mirrors the host hide mode for dimmed rendering");
-            Color normalCore = ResolveRadialCoreSurfaceColor(Color.FromArgb(250, 248, 244), false);
-            Color dimmedCore = ResolveRadialCoreSurfaceColor(Color.FromArgb(250, 248, 244), true);
+            Color normalCore = ResolveRadialCoreSurfaceColor(Color.FromArgb(37, 55, 80), false);
+            Color dimmedCore = ResolveRadialCoreSurfaceColor(Color.FromArgb(37, 55, 80), true);
             AssertSelfTest(
                 dimmedCore.R < normalCore.R &&
                 dimmedCore.G < normalCore.G &&

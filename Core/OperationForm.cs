@@ -884,7 +884,7 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
         if (this.radialOpening.IsRunning)
         {
             double t = Math.Min(1.0, this.radialOpening.Elapsed.TotalMilliseconds / RadialOpeningMs);
-            this.radialSpread = (float)(1.0 - 0.65 * (1.0 - t) * (1.0 - t));
+            this.radialSpread = (float)(1.0 - (1.0 - RadialInitialSpread) * (1.0 - t) * (1.0 - t));
             if (t >= 1.0) this.radialOpening.Reset();
             changed = true;
         }
@@ -2536,16 +2536,6 @@ internal sealed partial class OperationForm : LayeredWidgetFormBase
     protected override int WindowScaleOverridePercent
     {
         get { return this.CurrentSettings.OperationScaleOverridePercent; }
-    }
-
-    private RectangleF GetIconRect(RectangleF tileRect)
-    {
-        float inset = Math.Max(S(4), tileRect.Height * 0.20f);
-        return new RectangleF(
-            tileRect.Left + inset,
-            tileRect.Top + inset,
-            Math.Max(1.0f, tileRect.Width - inset * 2.0f),
-            Math.Max(1.0f, tileRect.Height - inset * 2.0f));
     }
 
     private void DrawStartGlyph(Graphics g, RectangleF icon)
