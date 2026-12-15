@@ -37,14 +37,6 @@ internal sealed partial class OperationForm
         return EnsureGuardBoardForm().ExecuteGuardControl(request);
     }
 
-    internal void ObserveBatteryPercent(bool known, int percent, DateTime nowUtc)
-    {
-        // The hidden board already exists for guard lifetime; sampling must not reapply settings
-        // or create a presentation surface just to observe a cached battery reading.
-        if (this.guardBoardForm != null && !this.guardBoardForm.IsDisposed)
-            this.guardBoardForm.ObserveBatteryPercent(known, percent, nowUtc);
-    }
-
     internal GuardBoardForm EnsureGuardBoardForm()
     {
         if (this.guardBoardForm == null || this.guardBoardForm.IsDisposed)

@@ -997,14 +997,6 @@ internal sealed partial class GuardBoardForm : LayeredWidgetFormBase
         return steps[next];
     }
 
-    internal void ObserveBatteryPercent(bool known, int percent, DateTime nowUtc)
-    {
-        if (this.runtime.ObserveBatteryPercent(known, percent, nowUtc))
-        {
-            PersistRuntimeState();
-        }
-    }
-
     internal void RecordBatteryCareCommand(bool pause, DateTime requestedUtc)
     {
         if (pause) this.runtime.NoteBatteryCarePaused(requestedUtc);

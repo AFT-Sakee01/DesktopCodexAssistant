@@ -1,6 +1,6 @@
 # Guard Board 架构
 
-适用版本：2.0.0.53
+适用版本：2.0.1.33
 
 本文负责电源守护状态机（睡眠防护、亮屏计时、断网自动睡眠、电池保护暂停窗口、电源模式与省电模式）、GUARD 看板窗口的布局与交互，以及该窗口与「特殊设置」三项程序守护的共用边界。
 
@@ -43,9 +43,9 @@ GUARD 是左缘七角色停靠队列的第四个成员，与 Network、Spec Boar
 
 ### 电池保护倒计时
 
-MyASUS 的电池保养暂停固定持续 24 小时（`GuardRuntime.BatteryCarePauseHours = 24`），之后自行恢复 80% 上限。**本程序无法回读 MyASUS 的真实剩余时间**，`GuardBatteryCarePauseUntilUtcTicks` 是本地记账。GUARD、操作盘和 PWR 共用 `OperationForm.RequestBatteryCareFromGuardBoard`：以点击时刻加 24 小时作为截止时间，只在成功启动厂商进程后经 `GuardBoardForm.RecordBatteryCareCommand` 保存；失败保持原记录，成功发送恢复指令清除记录。启动成功不等同于厂商已应用设置。
+只有在 GUARD 看板或操作盘手动点击暂停、且 `OperationForm.RequestBatteryCareFromGuardBoard` 成功启动 ASUS 厂商进程后，`GuardBoardForm.RecordBatteryCareCommand` 才将点击时刻加 24 小时（`GuardRuntime.BatteryCarePauseHours = 24`）写入 `GuardBatteryCarePauseUntilUtcTicks`。成功发送恢复指令即清除记录，启动失败保留原值。DCA 无法确认 MyASUS 是否已应用设置或回读真实剩余时间。
 
-`GuardRuntime.ObserveBatteryPercent` 在有效读数从不高于 80% 跳到高于 80% 时、且没有有效暂停记录时，以首次观察时刻补记 24 小时。连续高电量、有效窗口内再次跨越均不续期；未知读数中断基线。首次启动已高于 80% 不凭空推定起点；重启读取原截止时间而非重置 24 小时。到期只清本地记录，不自动发送额外厂商指令；挂起期间未观察到的精确跨越时刻不可回溯。PWR 和 GUARD 均以”约”标明本地推算，默认按设备 80% 上限显示，不宣称读到了 MyASUS 状态。调度归属见 `Docs/Component-Refresh-Rules.md`。
+电量波动或唤醒后高于 80% 无法证明暂停。采样只读取本地截止时间，不能创建或延长倒计时。重启沿用未到期的记录，到期只清除本地记录。PWR 和系统日记根据该记录显示充电目标，详见 `Docs/PowerThermal-Architecture.md`。
 
 ### 电源模式与省电模式
 

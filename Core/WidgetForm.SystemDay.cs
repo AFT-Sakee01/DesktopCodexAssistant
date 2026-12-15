@@ -68,14 +68,7 @@ internal sealed partial class WidgetForm
             try { power = this.powerThermalForm.BuildStripSnapshot(); }
             catch (Exception ex) { Program.LogException(ex); }
         }
-        // Observe from the existing sampling bridge even when every tile is hidden. Snapshot
-        // builders and paint remain cache-only; only an actual edge causes settings persistence.
-        if (this.operationForm != null && !this.operationForm.IsDisposed)
-        {
-            this.operationForm.ObserveBatteryPercent(
-                power != null && power.BatteryPercentKnown,
-                power == null ? 0 : power.BatteryPercent, DateTime.UtcNow);
-        }
+        // History consumes the command deadline only. A wake-up sample above 80% cannot prove a pause.
         ApplyBatteryCareRecord(power);
         int idleSeconds = ResolveSystemIdleSeconds();
         SystemDayWorkState state = idleSeconds >= SystemDayActiveIdleThresholdSeconds
