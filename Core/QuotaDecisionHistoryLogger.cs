@@ -46,10 +46,8 @@ internal static class QuotaDecisionHistoryLogger
                 return testLogPathOverride;
             }
 
-            return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                ProductIdentity.MachineName,
-                "quota-decision-history.jsonl");
+            // 经 Logger.DirectoryPath 解析，自检进程里落在 SelfTestDataIsolation 的隔离目录。
+            return Path.Combine(Logger.DirectoryPath, "quota-decision-history.jsonl");
         }
     }
 

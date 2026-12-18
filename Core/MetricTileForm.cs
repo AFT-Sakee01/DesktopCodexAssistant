@@ -31,6 +31,7 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
     internal const int MinimumComfortableAutoTilePixels = 24;
 
     private const int HoverPollIntervalMs = 120;
+    private const int BatteryDrainAlertHalfPeriodMs = 600;
     // Entering expands on the first poll; leaving waits three, so the pointer can cross the gap to
     // the expand panel without it collapsing underneath.
     private const int HoverEnterTicks = 1;
@@ -40,6 +41,8 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
     private readonly int tileIndex;
     private Func<Point> cursorPositionProvider;
     private MetricTileData tile;
+    private int batteryDrainAlertStartTick;
+    private bool batteryDrainAlertFlashOn;
     private bool pointerInside;
     private int pendingInside;
     private int pendingTicks;
@@ -456,6 +459,12 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
     public void UpdateFeed(MetricTileFeed feed)
     {
         MetricTileData next = MetricTileModel.BuildTile(this.MetricId, feed);
+        if (next.BatteryDrainAlertActive != this.tile.BatteryDrainAlertActive)
+        {
+            this.batteryDrainAlertStartTick = Environment.TickCount;
+            this.batteryDrainAlertFlashOn = next.BatteryDrainAlertActive;
+        }
+
         if (!HasVisibleChange(this.tile, next))
         {
             this.tile = next;
@@ -487,6 +496,7 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
             a.EasterEggVisual != b.EasterEggVisual ||
             a.EasterEggSecondLine != b.EasterEggSecondLine ||
             a.AlertIconVisible != b.AlertIconVisible ||
+            a.BatteryDrainAlertActive != b.BatteryDrainAlertActive ||
             a.Accent.ToArgb() != b.Accent.ToArgb() ||
             a.CenterAccent.ToArgb() != b.CenterAccent.ToArgb() ||
             Math.Abs(a.OuterPercent - b.OuterPercent) >= 0.5 ||
@@ -790,6 +800,20 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
             return;
         }
 
+        // Use the visible tile's existing timer and repaint only on phase changes. Anchoring
+        // the phase to elapsed time avoids drift when a UI tick is delayed.
+        if (this.tile.BatteryDrainAlertActive)
+        {
+            uint elapsed = unchecked((uint)(Environment.TickCount - this.batteryDrainAlertStartTick));
+            bool flashOn = (elapsed / BatteryDrainAlertHalfPeriodMs) % 2 == 0;
+            if (this.batteryDrainAlertFlashOn != flashOn)
+            {
+                this.batteryDrainAlertFlashOn = flashOn;
+                InvalidateLayeredRenderBuffer();
+                RenderLayeredWindow();
+            }
+        }
+
         Point cursor = this.cursorPositionProvider();
         bool inside = new Rectangle(this.Location, this.Size).Contains(cursor);
         if (!inside && this.pointerInside)
@@ -862,7 +886,8 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
         }
 
         float radius = S(TileLogicalRadius);
-        bool alert = data.AlertPercent >= 80.0;
+        bool batteryDrainFlash = data.BatteryDrainAlertActive && this.batteryDrainAlertFlashOn;
+        bool alert = data.AlertPercent >= 80.0 || batteryDrainFlash;
         Color accent = alert ? DesignTokens.Colors.DangerStrong : data.Accent;
 
         using (GraphicsPath path = RoundedRectangle(new RectangleF(bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1), radius))
@@ -940,9 +965,9 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
             DrawCenterValue(g, ringBox, data, alert);
         }
 
-        if (data.AlertIconVisible)
+        if (batteryDrainFlash || data.AlertIconVisible)
         {
-            DrawAlertDot(g, bounds);
+            DrawAlertDot(g, bounds, batteryDrainFlash ? DesignTokens.Colors.DangerStrong : DesignTokens.Colors.Warning);
         }
     }
 
@@ -1258,7 +1283,7 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
         }
     }
 
-    private void DrawAlertDot(Graphics g, RectangleF bounds)
+    private void DrawAlertDot(Graphics g, RectangleF bounds, Color color)
     {
         float size = bounds.Width * 0.14f;
         RectangleF dot = new RectangleF(
@@ -1266,7 +1291,7 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
             bounds.Y + bounds.Height * 0.075f,
             size,
             size);
-        using (SolidBrush brush = new SolidBrush(DesignTokens.WithAlpha(DesignTokens.Colors.Warning, 235)))
+        using (SolidBrush brush = new SolidBrush(DesignTokens.WithAlpha(color, 235)))
         {
             g.FillEllipse(brush, dot);
         }
@@ -1358,6 +1383,34 @@ internal sealed partial class MetricTileForm : LayeredWidgetFormBase
     {
         WidgetSettings settings = WidgetSettings.CreateDefaults();
         settings.Normalize();
+
+        int powerIndex = Array.IndexOf(MetricTileModel.AllOrder, MetricTileId.Power);
+        using (MetricTileForm powerTile = new MetricTileForm(settings, powerIndex))
+        using (Bitmap frame = new Bitmap(TileCompactPixels, TileCompactPixels))
+        using (Graphics graphics = Graphics.FromImage(frame))
+        {
+            MetricTileFeed powerFeed = new MetricTileFeed
+            {
+                Power = new PowerStripSnapshot { BatteryPercentKnown = true, BatteryPercent = 78, PluggedIn = true }
+            };
+            powerTile.UpdateFeed(powerFeed);
+            powerTile.DrawTileContent(graphics);
+            int normalDotPixel = frame.GetPixel(50, 8).ToArgb();
+
+            powerFeed.Power.BatteryDrainAlertActive = true;
+            powerTile.UpdateFeed(powerFeed);
+            graphics.Clear(Color.Transparent);
+            powerTile.DrawTileContent(graphics);
+            int alertDotPixel = frame.GetPixel(50, 8).ToArgb();
+
+            powerTile.batteryDrainAlertFlashOn = false;
+            graphics.Clear(Color.Transparent);
+            powerTile.DrawTileContent(graphics);
+            if (alertDotPixel == normalDotPixel || frame.GetPixel(50, 8).ToArgb() != normalDotPixel)
+            {
+                throw new InvalidOperationException("PWR must show the battery drain marker only in the on phase.");
+            }
+        }
 
         Color burnInSample = Color.FromArgb(255, 14, 62, 201);
         if (ResolveBurnInRingColor(burnInSample, BurnInVisualLevel.LevelOne).ToArgb() != burnInSample.ToArgb() ||

@@ -2118,9 +2118,9 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
 
     private static string GetVariantSampleDirectory()
     {
+        // 经 Logger.DirectoryPath 解析，自检进程里落在 SelfTestDataIsolation 的隔离目录。
         return System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            ProductIdentity.MachineName,
+            Logger.DirectoryPath,
             "variant-samples",
             "v" + ProductIdentity.Version);
     }
@@ -3443,9 +3443,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
     {
         try
         {
-            string dir = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                ProductIdentity.MachineName);
+            string dir = Logger.DirectoryPath;
             if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
             string path = System.IO.Path.Combine(dir, "settings_layout_dump.txt");
             using (System.IO.StreamWriter w = new System.IO.StreamWriter(path))
@@ -3457,9 +3455,7 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         {
             try
             {
-                string dir = System.IO.Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    ProductIdentity.MachineName);
+                string dir = Logger.DirectoryPath;
                 System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "dump_error.txt"), ex.ToString());
             }
             catch { }
@@ -3662,9 +3658,51 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         }
 
         VerifyNetworkProbeTargetEditors(settings);
+        VerifySearchBoxReceivedNoOutsideInput();
+        VerifySelectedPageWheelScroll();
+    }
 
+    // 自检进程运行在私有桌面上（见 SelfTestDesktopIsolation），用户的键盘输入到不了这个窗口。
+    // 这里是那条保证落在被测窗口上的可观察结果：搜索框是默认焦点，外部按键一旦进来，过滤条件
+    // 就被改写，后面的布局/滚动断言会在被过滤空的页面上运行，报出与真实原因无关的失败。
+    // 约束：只报长度，不报内容——那是用户敲给别的程序的字符，不得进 stderr 或错误日志。
+    private void VerifySearchBoxReceivedNoOutsideInput()
+    {
+        if (this.searchBox.TextLength != 0)
+        {
+            throw new InvalidOperationException(
+                "WinUI settings self-test search box received outside input: length=" +
+                this.searchBox.TextLength.ToString(CultureInfo.InvariantCulture) +
+                " desktop_mode=" + SelfTestDesktopIsolation.Mode.ToString());
+        }
+    }
+
+    // 只验证一件事：滚轮能滚动一个内容溢出的页面。起始位置在这里显式归零，溢出作为前置条件
+    // 单独断言并报出尺寸，不借用前面各项检查碰巧留下的滚动位置或布局；否则"页面没有溢出"
+    // 和"已经滚到底"都会被报成同一句"滚轮失败"，无从分辨。这里故意不重新布局：
+    // 前置条件不成立就应该失败，而不是被悄悄修好。
+    private void VerifySelectedPageWheelScroll()
+    {
         FluentScrollPanel page = GetSelectedScrollPage();
-        if (page == null || !page.ScrollByMouseWheelDelta(-120))
+        if (page == null)
+        {
+            throw new InvalidOperationException("WinUI settings has no selected page for the wheel scroll check.");
+        }
+
+        page.AutoScrollPosition = Point.Empty;
+        int content = page.DisplayRectangle.Height;
+        int viewport = page.ClientSize.Height;
+        if (page.AutoScrollPosition.Y != 0 || content <= viewport)
+        {
+            throw new InvalidOperationException(
+                "WinUI settings wheel scroll precondition failed: page=" +
+                this.selectedPageIndex.ToString(CultureInfo.InvariantCulture) +
+                " content=" + content.ToString(CultureInfo.InvariantCulture) +
+                " viewport=" + viewport.ToString(CultureInfo.InvariantCulture) +
+                " offset=" + page.AutoScrollPosition.Y.ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (!page.ScrollByMouseWheelDelta(-120) || page.AutoScrollPosition.Y >= 0)
         {
             throw new InvalidOperationException("WinUI settings page wheel scroll failed.");
         }
@@ -4359,8 +4397,12 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
         }
     }
 
+    // 这项检查只看可见行，所以"哪些行可见"本身必须先被断言：没有搜索词时，一行是否可见只取决于
+    // 它所在分组的"复杂选项"折叠状态。否则一旦行被意外隐藏（过滤条件被改写、祖先不可见），
+    // 循环会把它们全部跳过并照常通过——曾经正是这样让真实原因拖到后面的滚轮断言才暴露。
     private void VerifyNoVisibleControlClippingAtCurrentSize()
     {
+        int checkedRows = 0;
         for (int i = 0; i < this.pages.Count; i++)
         {
             SelectPage(i);
@@ -4371,11 +4413,22 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
                 SettingEditor editor = page.Editors[j];
                 SettingRow card = editor.Card;
                 Control control = editor.Control;
-                if (!card.Visible)
+                bool expectedVisible = IsRowExpectedVisibleWithoutSearch(page, editor);
+                if (card.Visible != expectedVisible)
+                {
+                    throw new InvalidOperationException(
+                        "WinUI settings row visibility drifted before the clipping check: " + editor.Name +
+                        " visible=" + card.Visible.ToString() +
+                        " expected=" + expectedVisible.ToString() +
+                        " search_length=" + this.searchBox.TextLength.ToString(CultureInfo.InvariantCulture));
+                }
+
+                if (!expectedVisible)
                 {
                     continue;
                 }
 
+                checkedRows++;
                 card.RefreshLayoutForWidth(card.ClientSize.Width);
                 int rightLimit = card.ClientSize.Width - card.Padding.Right + 1;
                 int bottomLimit = card.ClientSize.Height - card.Padding.Bottom + 1;
@@ -4397,6 +4450,25 @@ internal sealed class Win11SettingsForm : Form, IMessageFilter, ISettingsWindow
                 }
             }
         }
+
+        if (checkedRows == 0)
+        {
+            throw new InvalidOperationException("WinUI settings clipping check inspected no rows.");
+        }
+    }
+
+    private static bool IsRowExpectedVisibleWithoutSearch(CategoryPage page, SettingEditor editor)
+    {
+        for (int g = 0; g < page.Groups.Count; g++)
+        {
+            SettingGroupData group = page.Groups[g];
+            if (group.Editors.Contains(editor))
+            {
+                return !group.Advanced || page.AdvancedExpanded;
+            }
+        }
+
+        throw new InvalidOperationException("WinUI settings row belongs to no group: " + editor.Name);
     }
 
     private static void VerifyDynamicResolutionSizingPolicy()

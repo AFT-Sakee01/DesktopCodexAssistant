@@ -51,11 +51,9 @@ internal static class CodexAccountStore
             }
         }
 
-        return Path.Combine(
-            Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                ProductIdentity.MachineName),
-            DirectoryName);
+        // Logger.DirectoryPath 是数据根目录的唯一来源：正式运行时就是 %LOCALAPPDATA%\<MachineName>，
+        // 自检进程里是 SelfTestDataIsolation 的隔离目录。
+        return Path.Combine(Logger.DirectoryPath, DirectoryName);
     }
 
     internal static string ResolveIndexPath()

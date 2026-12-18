@@ -1961,6 +1961,16 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
                 false);
         }
 
+        if (power.BatteryDrainAlertActive)
+        {
+            return new PowerForecastPresentation(
+                "掉电",
+                "已插电",
+                "已接通电源 · 电量持续下降",
+                PowerForecastTone.Danger,
+                true);
+        }
+
         bool charging = power != null && power.Charging;
         bool pluggedIn = power != null && power.PluggedIn;
         int chargeTarget = power != null && power.BatteryCarePauseActive ? 100 : 80;
@@ -2865,6 +2875,13 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
         // must never be a duration, which would read as a discharge estimate.
         plugged.BatteryPercent = 75;
         PowerForecastPresentation idleAc = ResolvePowerForecast(plugged, null);
+        plugged.BatteryDrainAlertActive = true;
+        PowerForecastPresentation batteryDrain = ResolvePowerForecast(plugged, null);
+        plugged.BatteryDrainAlertActive = false;
+        if (batteryDrain.Main != "掉电" || batteryDrain.Tone != PowerForecastTone.Danger)
+        {
+            throw new InvalidOperationException("PWR details must explain an active AC battery drain alert.");
+        }
         if (idleAc.Main != "外接" || idleAc.Status != "未充电")
             throw new InvalidOperationException("Idle AC must be described as plugged-in-not-charging.");
         if (idleAc.Source.IndexOf("耗尽", StringComparison.Ordinal) >= 0 ||
@@ -2911,6 +2928,7 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
             ResolvePowerForecast(charging, chargingDay),
             tooEarly,
             idleAc,
+            batteryDrain,
             ResolvePowerForecast(onBattery, null),
             ResolvePowerForecast(noTrend, null)
         };
@@ -3244,7 +3262,8 @@ internal sealed partial class MetricTileExpandForm : LayeredWidgetFormBase
             new PowerStripSnapshot { PowerKnown = true, BatteryPercentKnown = true, BatteryPercent = 70, WattsKnown = true, Watts = 31.8, Charging = true, PluggedIn = true, BatteryCarePauseActive = true },
             new PowerStripSnapshot { PowerKnown = true, BatteryPercentKnown = true, BatteryPercent = 80, WattsKnown = true, Watts = 0.0, PluggedIn = true },
             new PowerStripSnapshot { PowerKnown = true, BatteryPercentKnown = true, BatteryPercent = 79, WattsKnown = true, Watts = 0.0, PluggedIn = true, PowerModeText = "最佳性能" },
-            new PowerStripSnapshot { PowerKnown = true, BatteryPercentKnown = true, BatteryPercent = 55 }
+            new PowerStripSnapshot { PowerKnown = true, BatteryPercentKnown = true, BatteryPercent = 55 },
+            new PowerStripSnapshot { BatteryPercentKnown = true, BatteryPercent = 78, WattsKnown = true, Watts = 5.2, PluggedIn = true, BatteryDrainAlertActive = true }
         };
     }
 

@@ -50,10 +50,8 @@ internal static class NetworkCheckHistoryLogger
                 return testLogPathOverride;
             }
 
-            return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                ProductIdentity.MachineName,
-                "network-check-history.jsonl");
+            // 经 Logger.DirectoryPath 解析，自检进程里落在 SelfTestDataIsolation 的隔离目录。
+            return Path.Combine(Logger.DirectoryPath, "network-check-history.jsonl");
         }
     }
 

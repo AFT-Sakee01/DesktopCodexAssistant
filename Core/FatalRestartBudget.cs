@@ -13,10 +13,8 @@ internal static class FatalRestartBudget
     {
         get
         {
-            return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                ProductIdentity.MachineName,
-                "fatal-restart-state.json");
+            // 经 Logger.DirectoryPath 解析，自检进程里落在 SelfTestDataIsolation 的隔离目录。
+            return Path.Combine(Logger.DirectoryPath, "fatal-restart-state.json");
         }
     }
 

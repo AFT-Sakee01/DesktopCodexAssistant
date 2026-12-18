@@ -30,10 +30,8 @@ internal sealed class SystemDayHistoryStore : IDisposable
     internal SystemDayHistoryStore(string rootOverride = null)
     {
         this.rootPath = string.IsNullOrWhiteSpace(rootOverride)
-            ? Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                ProductIdentity.MachineName,
-                "system-day")
+            // 经 Logger.DirectoryPath 解析，自检进程里落在 SelfTestDataIsolation 的隔离目录。
+            ? Path.Combine(Logger.DirectoryPath, "system-day")
             : rootOverride;
         Load();
         this.flushTimer = new Timer(delegate { Flush(false); }, null, FlushIntervalMs, FlushIntervalMs);

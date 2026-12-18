@@ -52,13 +52,26 @@ internal static class Program
         // 断言直接读 Visible，所以不能改成隐藏创建。但它们没有理由出现在用户桌面上：
         // 每跑一次 --test 系列，屏幕上就会闪过一串窗口，看起来就像程序启动时的丑陋加载。
         // 这里统一给所有 --test* 命令打开离屏呈现，可见层照常 Show，只是落在屏幕之外。
-        for (int i = 0; i < args.Length; i++)
+        // 离屏只管"看不见"；"收不到用户输入、抢不了用户前台"由 SelfTestDesktopIsolation 负责：
+        // 命令先被转交到私有桌面上的子进程，本进程只等待并返回它的退出码。必须排在任何
+        // 存储迁移、日志初始化和窗口创建之前，转交进程不应留下自己的副作用。
+        if (SelfTestDesktopIsolation.IsSelfTestCommand(args))
         {
-            if (args[i] != null && args[i].StartsWith("--test", StringComparison.OrdinalIgnoreCase))
+            int isolatedExitCode;
+            if (SelfTestDesktopIsolation.TryRelay(args, out isolatedExitCode))
             {
-                LayeredWidgetFormBase.OffscreenPresentationForSelfTest = true;
-                break;
+                return isolatedExitCode;
             }
+
+            // 走到这里的进程才真正执行自检（私有桌面上的子进程，或显式留在用户桌面）。
+            // 数据根目录必须在下面的存储迁移、历史日志初始化和第一条日志之前换成隔离目录，
+            // 否则自检的日志、历史和缓存会写进正式数据目录；建不出隔离目录就不运行。
+            if (!SelfTestDataIsolation.TryActivate())
+            {
+                return SelfTestDesktopIsolation.IsolationFailureExitCode;
+            }
+
+            LayeredWidgetFormBase.OffscreenPresentationForSelfTest = true;
         }
 
         MigrateLegacyStorage();
@@ -978,6 +991,8 @@ internal static class Program
             RunNamedSelfTest("CalendarBoardSnapshot", CalendarBoardSnapshot.RunSelfTest);
             RunNamedSelfTest("IcsCalendarParser", IcsCalendarParser.RunSelfTest);
             RunNamedSelfTest("CalendarAgendaCollector", CalendarAgendaCollector.RunSelfTest);
+            RunNamedSelfTest("SelfTestDesktopIsolation", SelfTestDesktopIsolation.RunSelfTest);
+            RunNamedSelfTest("SelfTestDataIsolation", SelfTestDataIsolation.RunSelfTest);
             return 0;
         }
         catch (Exception ex)
@@ -1114,6 +1129,7 @@ internal static class Program
             UiHangWatchdog.RunSelfTest();
             NetworkCheckHistoryLogger.RunSelfTest();
             QuotaDecisionHistoryLogger.RunSelfTest();
+            SelfTestDataIsolation.RunSelfTest();
             Console.WriteLine("Logger storage policy: PASS");
             return 0;
         }
@@ -2116,6 +2132,13 @@ internal static class Program
     {
         try
         {
+            // 自检进程不做迁移：它的数据根目录是 SelfTestDataIsolation 的隔离目录，
+            // 迁移只会把旧版正式数据复制进正式目录——那正是自检不该碰的地方。
+            if (SelfTestDataIsolation.ActiveDirectory != null)
+            {
+                return;
+            }
+
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string currentDirectory = Path.Combine(localAppData, ProductIdentity.MachineName);
             if (Directory.Exists(currentDirectory))

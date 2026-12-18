@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 
 // Read-only snapshot of the power/thermal sampler, published for the main widget's integrated
 // power strip (1.0.5.83). PowerThermalForm owns the sampling; consumers get a cloned value so they
@@ -10,6 +11,7 @@ internal sealed class PowerStripSnapshot
     public bool PowerKnown;
     public bool Charging;
     public bool PluggedIn;
+    public bool BatteryDrainAlertActive;
     public bool WattsKnown;
     public double Watts;
     public bool BatteryPercentKnown;
@@ -49,6 +51,129 @@ internal sealed class PowerStripZone
 
 internal sealed partial class PowerThermalForm
 {
+    private sealed class BatteryDrainMonitor
+    {
+        private const int MinimumDropPercentagePoints = 2;
+        private static readonly long MinimumDeclineTicks = 30 * Stopwatch.Frequency;
+        // Allow several samples at the slowest normal cadence of five seconds. After a longer
+        // interruption, missing samples cannot count toward sustained battery drain.
+        private static readonly long MaximumSampleGapTicks = 15 * Stopwatch.Frequency;
+        private long acceptSamplesFrom;
+        private long lastSample;
+        private int baselinePercent;
+        private int? lastPercent;
+        private long? declineStarted;
+
+        public void Reset(long timestamp)
+        {
+            this.acceptSamplesFrom = timestamp;
+            this.lastPercent = null;
+            this.declineStarted = null;
+        }
+
+        public void Update(PowerReading reading, long sampledAt)
+        {
+            // The worker may complete a sample taken before an AC transition or suspend.
+            if (sampledAt < this.acceptSamplesFrom)
+            {
+                return;
+            }
+
+            if (!reading.PluggedInKnown || !reading.IsPluggedIn || !reading.BatteryPercentKnown)
+            {
+                Reset(sampledAt);
+                return;
+            }
+
+            int percent = reading.BatteryPercent;
+            if (!this.lastPercent.HasValue || sampledAt - this.lastSample > MaximumSampleGapTicks ||
+                percent > this.lastPercent.Value)
+            {
+                this.baselinePercent = percent;
+                this.declineStarted = null;
+            }
+            else if (percent < this.baselinePercent && !this.declineStarted.HasValue)
+            {
+                // Start at the first observed drop, excluding any preceding stable AC time.
+                this.declineStarted = sampledAt;
+            }
+
+            this.lastPercent = percent;
+            this.lastSample = sampledAt;
+        }
+
+        public bool IsAlertActive(long now)
+        {
+            return this.lastPercent.HasValue && this.declineStarted.HasValue &&
+                this.baselinePercent - this.lastPercent.Value >= MinimumDropPercentagePoints &&
+                this.lastSample - this.declineStarted.Value > MinimumDeclineTicks &&
+                now - this.lastSample <= MaximumSampleGapTicks;
+        }
+    }
+
+    private static void RunBatteryDrainMonitorSelfTest()
+    {
+        BatteryDrainMonitor monitor = new BatteryDrainMonitor();
+        PowerReading reading = new PowerReading { PluggedInKnown = true, IsPluggedIn = true, BatteryPercentKnown = true };
+        Action<int, int, bool> expectSample = delegate(int seconds, int percent, bool expected)
+        {
+            long timestamp = seconds * Stopwatch.Frequency;
+            reading.BatteryPercent = percent;
+            monitor.Update(reading, timestamp);
+            if (monitor.IsAlertActive(timestamp) != expected)
+            {
+                throw new InvalidOperationException("Unexpected AC battery drain alert at second " + seconds + ".");
+            }
+        };
+
+        expectSample(0, 80, false);
+        expectSample(10, 80, false);
+        expectSample(20, 80, false);
+        expectSample(30, 80, false);
+        expectSample(40, 80, false);
+        expectSample(41, 79, false);
+        expectSample(51, 79, false);
+        expectSample(61, 78, false);
+        expectSample(71, 78, false); // Exactly 30 seconds is below the duration requirement.
+        expectSample(72, 78, true);
+        expectSample(73, 79, false); // A rise starts a new observation.
+        expectSample(74, 78, false);
+        expectSample(84, 78, false);
+        expectSample(94, 78, false);
+        expectSample(104, 78, false);
+        expectSample(105, 78, false); // A one-point drop remains below the magnitude requirement.
+        expectSample(106, 77, true); // AC drain can occur even while charging is reported false.
+
+        if (monitor.IsAlertActive(122 * Stopwatch.Frequency))
+        {
+            throw new InvalidOperationException("Stale AC battery readings must stop the alert.");
+        }
+
+        expectSample(122, 76, false);
+        expectSample(123, 74, false);
+        expectSample(133, 74, false);
+        expectSample(143, 74, false);
+        expectSample(154, 74, true);
+        reading.IsPluggedIn = false;
+        expectSample(155, 74, false);
+        reading.IsPluggedIn = true;
+        expectSample(156, 70, false);
+        expectSample(157, 68, false);
+        expectSample(167, 68, false);
+        expectSample(177, 68, false);
+        expectSample(188, 68, true);
+        reading.BatteryPercentKnown = false;
+        expectSample(189, 68, false);
+        reading.BatteryPercentKnown = true;
+        expectSample(190, 66, false);
+        monitor.Reset(191 * Stopwatch.Frequency);
+        expectSample(190, 66, false); // Ignore a completion from before the AC/display transition.
+        expectSample(191, 64, false);
+        expectSample(201, 64, false);
+        expectSample(211, 64, false);
+        expectSample(222, 64, false);
+    }
+
     private struct ThermalSummary
     {
         public int ZoneCount;
@@ -201,6 +326,7 @@ internal sealed partial class PowerThermalForm
         s.PowerKnown = power.StatusKnown;
         s.Charging = power.StatusKnown && power.IsCharging;
         s.PluggedIn = power.PluggedInKnown && power.IsPluggedIn;
+        s.BatteryDrainAlertActive = this.batteryDrainMonitor.IsAlertActive(Stopwatch.GetTimestamp());
         s.WattsKnown = power.WattsKnown;
         s.Watts = power.Watts;
         s.BatteryPercentKnown = power.BatteryPercentKnown;

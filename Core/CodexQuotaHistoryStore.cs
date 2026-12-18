@@ -34,10 +34,8 @@ internal sealed class CodexQuotaHistoryStore : IDisposable
     internal CodexQuotaHistoryStore(string pathOverride = null)
     {
         this.path = string.IsNullOrWhiteSpace(pathOverride)
-            ? Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                ProductIdentity.MachineName,
-                "codex-quota-seven-day-history.jsonl")
+            // 经 Logger.DirectoryPath 解析，自检进程里落在 SelfTestDataIsolation 的隔离目录。
+            ? Path.Combine(Logger.DirectoryPath, "codex-quota-seven-day-history.jsonl")
             : pathOverride;
         Load();
         this.flushTimer = new Timer(delegate { Flush(false); }, null, FlushIntervalMs, FlushIntervalMs);

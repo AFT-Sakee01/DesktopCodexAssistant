@@ -104,6 +104,7 @@ internal static class CommandLineHelp
             "诊断与开发",
             "  --test                                  运行完整自检",
             "  --test-layout | --test-settings-bindings | --test-display-recovery",
+            "  --selftest-user-desktop                 自检默认在隔离桌面运行；加此项改在当前桌面（仅调试）",
             "  --diagnose-idle-cpu | --diagnose-radar-runtime | --dump-codex-tasks",
             "  --render-networkmonitor | --render-tilecolumn | --render-operation",
             "  --render-specboard | --render-specboardmanager | --render-guard",

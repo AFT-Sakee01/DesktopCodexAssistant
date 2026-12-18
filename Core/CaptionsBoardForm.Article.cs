@@ -236,10 +236,9 @@ internal sealed partial class CaptionsBoardForm
     // executable (AGENTS.md "Persistent runtime data belongs under %LOCALAPPDATA%").
     internal static string ResolveArticleExportDirectory()
     {
-        return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            ProductIdentity.MachineName,
-            "captions");
+        // Resolved through Logger.DirectoryPath so a self-test export lands in the isolated
+        // directory (SelfTestDataIsolation) instead of the formal one.
+        return Path.Combine(Logger.DirectoryPath, "captions");
     }
 
     private void ApplySettledLineChange(int delta)

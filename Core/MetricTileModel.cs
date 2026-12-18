@@ -232,6 +232,7 @@ internal sealed class MetricTileData
     // panel's red card background — a 60x60 tile has no background area worth tinting.
     public double AlertPercent;
     public bool AlertIconVisible;
+    public bool BatteryDrainAlertActive;
     public bool NetworkConnected;
     public string NetworkDownValue = string.Empty;
     public string NetworkDownUnit = string.Empty;
@@ -459,6 +460,7 @@ internal static class MetricTileModel
             case MetricTileId.Power:
                 {
                     PowerStripSnapshot p = feed.Power;
+                    tile.BatteryDrainAlertActive = p != null && p.BatteryDrainAlertActive;
                     int battery = p != null && p.BatteryPercentKnown ? p.BatteryPercent : -1;
                     tile.OuterPercent = battery >= 0 ? battery : -1.0;
                     // Preserve the battery-capacity ring, but use the centre for the instantaneous
@@ -945,6 +947,13 @@ internal static class MetricTileModel
         {
             throw new InvalidOperationException(
                 "PWR centre watts must be yellow while charging and neutral while discharging.");
+        }
+
+        powerFeed.Power.BatteryDrainAlertActive = true;
+        if (!BuildTile(MetricTileId.Power, powerFeed).BatteryDrainAlertActive ||
+            BuildTile(MetricTileId.Cpu, powerFeed).BatteryDrainAlertActive)
+        {
+            throw new InvalidOperationException("The battery drain alert must only reach the PWR tile.");
         }
 
         Color kiloColor = MetricTileForm.ResolveNetworkRateValueColor("K");

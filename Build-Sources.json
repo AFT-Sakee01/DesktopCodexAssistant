@@ -123,6 +123,8 @@
     "Core/SystemDayHistoryStore.cs",
     "Core/RenderSampleSupport.cs",
     "Core/SecretStore.cs",
+    "Core/SelfTestDataIsolation.cs",
+    "Core/SelfTestDesktopIsolation.cs",
     "Core/ServiceAlertDebouncer.cs",
     "Core/SharedEncoding.cs",
     "Core/ProgramKeepAliveGuard.cs",

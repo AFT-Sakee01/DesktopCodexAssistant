@@ -1,6 +1,6 @@
 # 组件刷新规则
 
-适用版本：2.0.1.36
+适用版本：2.0.1.37
 
 本文是全项目刷新间隔、timer 所有权、手动刷新、网络事件、单飞、冷却和暂停恢复策略的唯一事实源。
 
@@ -61,6 +61,7 @@ DNS 检测：
 | 设置热加载 | `settings.ini` 由 `FileSystemWatcher` 与主 tick 的修改时间检查共同覆盖。 |
 | 设置额度提示 | 设置窗口可见时，`WidgetForm.PushMetricTileFeed` 用既有主 tick 的缓存 feed 调用 `Win11SettingsForm.UpdateQuotaReadings`；右侧全部隐藏时仍读取一次缓存供恢复提示。只在“有/无读数”状态变化时更新控件，不新建 timer、不触发查询、不持久化提示。关闭设置窗口后不分发。 |
 | 右侧 tiles | 13 个 `MetricTileForm` 只消费同一次 feed；方块和 hover expand 不自行采样。 |
+| PWR 插电掉电闪烁 | 可见时复用 `MetricTileForm` 的 120 ms hover tick，根据 `BatteryDrainAlertHalfPeriodMs = 600` 切换告警样式，只在相位变化时重绘。判定与告警生命周期见 `Docs/PowerThermal-Architecture.md` §3.1。 |
 | 左侧 docks | 10 个 `EdgeDockTabForm` 复用各自既有 hover tick；展开 board 的业务刷新由 owner 管理。 |
 | 中央时钟 | `CenterClockWidgetForm.clockTimer` 是它唯一的 timer，不受 `PerformanceMode` 影响，也不挂在主控制 tick 上。不是固定间隔：每次 tick 后按 `ComputeDelayToNextBoundaryMs` 重新瞄准系统时间的下一个整秒（`CenterClockShowSeconds = false` 时为下一个整分钟）边界，另加 `TimerGuardMs = 2`；`EarlyFireToleranceMs = 20` 内的早到 tick 直接显示即将到来的值；最小间隔 `MinimumTimerIntervalMs = 15`。只在时钟可见时运行：关闭、全局隐藏、布局编辑和显示挂起都会停表。`SystemEvents.TimeChanged`、显示恢复和防烧屏级别变化各触发一次立即重算，不另建 timer。 |
 | 全屏 | 隐藏 visible tiles/tabs/boards/Operation；不停止 Radar/Power headless backend。 |

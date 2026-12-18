@@ -2,7 +2,7 @@
 
 Inherit `C:\Users\GengH\.codex\AGENTS.md`; keep only project constraints here. Documentation rules and owner map: `Docs/AGENTS.md`.
 
-Current version: `2.0.1.36`
+Current version: `2.0.1.37`
 
 ## Workflow
 
@@ -37,8 +37,10 @@ Current version: `2.0.1.36`
 ## Verification
 
 - Run the narrowest relevant checks first: `--test`, `--test-logger`, `--test-layout`, `--test-settings-bindings`, `--test-display-recovery` as applicable.
+- Every `--test*` command relays itself to a child on a private desktop (`SelfTestDesktopIsolation`), so self-test windows cannot receive user input or take the foreground. The process that runs the tests also redirects the whole data root to a per-run temp directory (`SelfTestDataIsolation`), deleted when the run ends: self-tests neither read nor write the formal `%LOCALAPPDATA%\DesktopCodexAssistant`, so derive every data path from `Logger.DirectoryPath` and never from `SpecialFolder.LocalApplicationData` directly. Exit code `3` means the isolation failed and no test ran, not a test failure. Do not make a test pass by adding `--selftest-user-desktop`; that switch is for debugging only. Owner: `Docs/Performance-And-Window-Runtime.md`.
 - Formal builds use exactly `Build-Sources.json`. Before deployment, run `Build-Arm64.ps1 -RequireTrackedSources` from a local commit to exclude untracked source.
 - Completed source/runtime changes default to ARM64 build, backup of the formal executable, overwrite and restart unless the user explicitly excludes those actions. Keep `Core/ProductIdentity.cs`, artifacts and new changelog records version-aligned.
+- Keep only the two most recent prior formal ARM64 versions as rollback backups; the deployed version is not counted. Put new rollback copies in `_build/backups/`, one verified executable per version when root and Release hashes match. Prune older confirmed rollback executables to the Recycle Bin only after the new process is verified running and both retained hashes are checked. Do not prune source snapshots, settings, runtime data, test artifacts, or Git history.
 - Start the deployed resident with `Start-DesktopAssistant.ps1` to detach its lifetime from the agent/terminal job; direct child execution is only for bounded tests and `--stop`.
 - Documentation-only checks: `Docs/AGENTS.md` Gate, JSONL/path/reference/version validation and `git diff --check`; never overwrite the executable just to validate documentation or metadata.
 

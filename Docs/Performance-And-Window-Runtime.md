@@ -377,6 +377,66 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-Arm64.ps1 -OutputPat
 验证方式是枚举进程的可见顶层窗口并读取坐标：修复前 `--test` 期间有 20 个窗口落在屏幕内（右侧 120×120 磁贴列、
 左缘 10×60 停靠标签），修复后只剩 2 个——1 个 2×2 的隐藏宿主点和 1 个存在约 19ms 的几何自检窗口。
 
+### 自检的桌面隔离
+
+离屏只解决「看不见」。留在用户的交互桌面上，自检窗口仍可能成为前台窗口：`Win11SettingsForm` 这类可激活窗口的
+默认焦点在搜索框，用户在别处敲的键会被它吃掉并改写过滤条件，随后某条无关断言失败（历史上表现为
+`--test-settings-bindings` 偶发 `WinUI settings page wheel scroll failed`，失败率随用户是否在打字而变）。
+现行做法由 `SelfTestDesktopIsolation` 负责：
+
+- `Program.Main` 对任意 `--test*` 命令先调用 `SelfTestDesktopIsolation.TryRelay`，它排在存储迁移、日志初始化和
+  任何窗口创建之前。转交进程用 `CreateDesktop` 建一个名为 `DcaSelfTest-<pid>` 的私有桌面，把同一条命令行加上
+  `--selftest-isolated-child` 启动到该桌面，等待并原样返回子进程退出码；标准输入/输出/错误句柄一并交给子进程。
+- 系统只把键盘和鼠标输入送给输入桌面，私有桌面永远不是输入桌面。因此隔离对整个子进程的所有线程、所有窗口成立，
+  不依赖各窗体自己配合，被测窗口也不需要为自检改成「不激活」而与正式窗口不一致。
+- 子进程以**线程实际所在的桌面名**为准校验自己确实被隔离，而不是以标记参数为准；校验失败或桌面/进程创建失败时
+  以 `IsolationFailureExitCode`（3）退出且不运行自检，不静默退回用户桌面。
+- 私有桌面上没有系统的输入法服务进程，文本输入框架会在子进程内加载（实测约多出 26 个模块、140 个句柄，一次性）。
+  `SettleInputStack` 用一个原生窗口触发它，并等进程资源计数连续 `SettleQuietMilliseconds`（600 ms）没有再增长才开始自检，
+  上限 `SettleMaximumMilliseconds`（4000 ms）；否则资源增量类自检（如 `--test-radar-display-lifecycle`）会把这笔
+  一次性开销算成泄漏。实测初始化主体在约 90 ms 内完成，约 355 ms 还有一步延迟初始化（GDI +6），之后只有回落，
+  所以安静窗口必须长于那段约 270 ms 的间隔；每条自检命令因此多出约 1 秒。
+  这一步只能用原生窗口：自检随后要调用 `Application.SetCompatibleTextRenderingDefault`。
+- 那个原生窗口同时是**前台锚**，保留到进程退出。真实桌面上总有别的程序占着前台，不激活的被测窗口显示或隐藏不会
+  改变前台；空的私有桌面上每次显示都会让前台易主，进程内的输入框架随之再做一轮延迟初始化（约 270 ms 后 GDI +6）。
+  实测保留锚窗口后 `--test-radar-display-lifecycle` 的 GDI 增量由 6-9 回到 0，与真实桌面基线一致。
+- 子进程挂在 `KILL_ON_JOB_CLOSE` 作业上，外部超时杀掉转交进程时不会在看不见的桌面上留下孤儿进程。
+- `--selftest-user-desktop` 显式改回当前交互桌面运行，仅用于调试或无权创建桌面的环境；此时不再有输入隔离保证。
+- 桌面隔离只覆盖窗口与输入；运行数据目录由下一节的 `SelfTestDataIsolation` 隔离。注册表、命名管道和命名互斥量
+  与正式进程相同。`--render-*` 两种隔离都不走。
+
+`--test` 末尾的 `SelfTestDesktopIsolation.RunSelfTest` 输出当前桌面与输入桌面的名称作为证据。
+
+### 自检的运行数据隔离
+
+自检进程与常驻实例原本共用 `%LOCALAPPDATA%\DesktopCodexAssistant`。自检里预期内的异常（如
+`CodexTaskPresentation.RunSelfTest` 故意抛的 `provider failure`）和任何失败的自检都会经 `Program.LogException`
+落进正式的 `error.log`，排障时读这份日志的人和代理会把它们当成真实故障；`--test` 还会创建真实的 `WidgetForm`
+并启动 headless Radar owner，把自己的样本追加进常驻实例的历史 JSONL 和探测日志（实测一次 `--test` 写入
+`DesktopCodexAssistant.log`、`error.log`、`gfw-probe.log`、`network-check-history.jsonl` 与当日 `system-day` 文件）。
+现行做法由 `SelfTestDataIsolation` 负责：
+
+- 数据根目录只有一个来源 `Logger.DirectoryPath`，日志、历史 JSONL、缓存、设置、状态文件和 DPAPI 凭据文件的路径
+  全部由它派生。新增持久化文件必须沿用这一点，不得再直接拼 `Environment.SpecialFolder.LocalApplicationData`，
+  否则该文件会漏出隔离。
+- 转交进程在 `SelfTestDesktopIsolation.RunIsolatedChild` 里、启动子进程之前调用
+  `SelfTestDataIsolation.TryCreateForChild`：在系统临时目录下建 `DesktopCodexAssistant-SelfTestData-<guid>`，
+  经环境变量 `DCA_SELFTEST_DATA_DIRECTORY` 交给子进程；子进程退出、作业句柄关闭之后由转交进程删除。
+  删除方活得比写入方久，所以子进程崩溃或被作业终止也照样清理。
+- 执行自检的进程在 `Program.Main` 里 `TryRelay` 返回 `false` 之后立刻调用 `SelfTestDataIsolation.TryActivate`，
+  它排在存储迁移、历史日志初始化和第一条日志之前，通过 `Logger.RedirectStorageForSelfTest` 把数据根目录换成隔离目录。
+  环境变量只是声明：只有指向「临时目录的直接子目录且带本程序前缀」的现存目录才被接受。
+- `--selftest-user-desktop` 没有转交进程，执行进程自己创建隔离目录并在 `ProcessExit` 时尽力删除。
+- 读写一起隔离：自检看不到正式的 `settings.ini`、缓存和凭据文件（Claude setup-token、DeepSeek key、日历订阅链接），
+  等同于一台全新机器；自检需要的输入必须自己构造。`MigrateLegacyStorage` 在自检进程里直接跳过。
+- 建不出隔离目录时以 `IsolationFailureExitCode`（3）退出且不运行自检，绝不退回正式目录。
+- 转交进程被外部强杀时没有人清理；下一次创建隔离目录时顺带删除创建时间早于 `StaleDirectoryAge`（24 小时）的遗留目录。
+- 不在隔离范围内：其他程序的文件（`~/.codex`、`~/.claude`、翻译器）、注册表、命名管道与命名互斥量
+  （包括 `Logger` 的追加/轮转互斥量，自检写隔离目录时仍与常驻实例短暂共用它）；以及调用方用 `--out` 显式指定的输出路径。
+
+`--test` 与 `--test-logger` 末尾的 `SelfTestDataIsolation.RunSelfTest` 断言 14 个默认路径解析结果都落在隔离目录内、
+没有一个落在正式目录内，并走一遍真实的 `Logger.Error` 写入路径确认 `error.log` 写在隔离目录里。
+
 ## 10. 启动耗时与 PDH 计数器的后台初始化
 
 窗口出现之前的一切都跑在启动的 UI 线程上，用户看到的就是这段黑屏。为免再靠猜，

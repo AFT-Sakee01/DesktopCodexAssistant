@@ -1,6 +1,6 @@
 # 功耗与温度数据所有者架构
 
-适用版本：2.0.1.33
+适用版本：2.0.1.37
 
 本文说明 `PowerThermalForm` 作为永久 headless 数据所有者时的数据来源、采样、通知、缓存和快照边界。
 
@@ -66,6 +66,10 @@ flowchart LR
 
 电池保养暂停没有厂商无关的 Windows 标准字段；sampler 不宣称读取厂商状态。`WidgetForm.ApplyBatteryCareRecord` 在交给 PWR 和 System Day 的克隆快照上叠加 `GuardRuntime` 的本地暂停记录及 `BatteryCarePauseUntilUtc`。默认按本设备 80% 保护上限，记录有效期间按 100%；手动暂停的记账规则见 `Docs/GuardBoard-Architecture.md`。
 
+接通外接电源后，`BatteryDrainMonitor` 以已知电量作为基准，从首次观察到下降开始用单调时钟计时。已有样本确认下降状态超过 30 秒（`MinimumDeclineTicks`），且累计下降至少 2 个百分点（`MinimumDropPercentagePoints`）时，`PowerStripSnapshot.BatteryDrainAlertActive` 生效。判定取外接电源状态和实测电量，充电标志与瓦数不参与。电量回升、断开或切换电源、读数未知、采样中断超过 15 秒（`MaximumSampleGapTicks`）或显示/会话暂停会清除本次观察。相同的电量读数维持当前下降状态。状态仅在内存中使用。
+
+告警期间，PWR 方块交替显示常态和红色告警样式，红点随之闪烁。悬停展开显示「掉电 / 已插电」及「已接通电源 · 电量持续下降」。闪烁由既有可见 tile 的交互 tick 驱动，见 `Docs/Component-Refresh-Rules.md` §3。
+
 ### 3.2 系统电源模式与节能
 
 基础电源模式按以下顺序读取：
@@ -78,7 +82,7 @@ flowchart LR
 
 `PowerThermalManualEnergySaverThresholdPercent` 只根据最近一次电池快照决定 `EnergySaverActive` 的展示兜底，不修改 Windows 电源模式，也不让全局性能档位强制进入省电。
 
-PWR 展开详情与其余方块共用同一套栅格：左上是 `PWR` 标签、电量主数值与实时电池功率副行；右上 `DrawCaption` 只放限定语，内容就是 `PowerForecastPresentation.Source`——每个分支自带的那句，不再是充电/放电两选一的写死文案。写死版本说不出当前处在哪一种“无时长”状态，「刚开始充电还测不出斜率」会渲染成一句声称有估算依据的限定语；`Source` 此前被算出来却从未绘制。`MetricTileExpandForm.RunSelfTest` 断言每个分支都提供非空 `Source`，渲染样张另有 tileexpand-power-measuring.png 与 tileexpand-power-idle-ac.png 两张参考图覆盖这两种状态。右侧 `DrawConclusion` 只放一个结论，用紧凑时长和目标词显示耗尽、充到 80%/100%、外接供电或估算状态。三种“给不出时长”的状态必须彼此可分，`ResolvePowerForecast` 因此给出不同文案：已达上限为“已到 / 80% / 80% 电池保护上限”；刚插上电、当前充电区间内电量还没涨满 1%（`BuildBatteryEta` 求斜率的前提）为“充电 / 到80% / 刚开始充电 · 等电量涨 1%”；插电但未在充电为“外接 / 未充电 / 接通电源 · 电池未在充电”。`MetricTileExpandForm.RunSelfTest` 断言三者的说明文字互不相同，且外接态不含“耗尽/续航”字样。小方块中心的瓦数是电池侧速率、不带符号，充放电打印出的数字完全一样，因此改用颜色区分：充电时 `MetricTileData.CenterAccent` 取 `DesignTokens.Colors.Warning`（黄），放电时留空走中性白；alert 仍优先于两者，`HasVisibleChange` 把 `CenterAccent` 计入重绘比较，充放电切换才会立即重画。曲线带占满全宽，近 24 小时峰值不再画成浮在曲线上的文字：自适应量程的峰值必然落在曲线顶行，而顶行正是左上标题块与右侧结论所在，浮动徽标在多数峰值位置会压住 `PWR`/主数值或被推离峰值点。峰值读数改为脚注条里的「24h 峰值 xx.x W」段（色块即功耗曲线图例，按实测宽度放不下时整段丢弃），曲线上只在峰值样本处画一个空心圈（`powerPeakAnchor` 与 `DrawSpark` 共用同一投影，在标题/结论遮罩之前绘制，落在文字下方时随曲线一起变淡）；底部 `DrawFooterBand` 是脚注条，最下是 9 px 电量条带十等分刻度。展开面板所有文字块（标题、限定语、结论、脚注、曲线标注）的防重叠由 `MetricTileExpandForm.RunTextCollisionSelfTest`（`--test`）守护：它在紧凑与大尺寸下渲染全部十三个面板的样例值与加宽值，以及 PWR 七种续航状态 × 11 个峰值位置，任意两个不同文字块的字形包围盒相交或文字越出面板即失败。`DrawPowerModeIndicator` 用叶片、仪表和闪电分别表示省电、平衡与性能档位，选中项着色并加下划线；系统省电模式是脚注条里的独立色块指示段。两者都是扁平只读投影，不画轨道、选中块或胶囊开关。电池保护 chip 移除后这一带里已无任何可点控件，整条脚注都是只读的。若快照只有节能状态而不知道基础电源模式，档位指示器不选择任何档位，不能把节能兜底冒充为已知基础档位。
+PWR 展开详情与其余方块共用同一套栅格：左上是 `PWR` 标签、电量主数值与实时电池功率副行；右上 `DrawCaption` 只放限定语，内容就是 `PowerForecastPresentation.Source`——每个分支自带的那句，不再是充电/放电两选一的写死文案。写死版本说不出当前处在哪一种“无时长”状态，「刚开始充电还测不出斜率」会渲染成一句声称有估算依据的限定语；`Source` 此前被算出来却从未绘制。`MetricTileExpandForm.RunSelfTest` 断言每个分支都提供非空 `Source`，渲染样张另有 tileexpand-power-measuring.png 与 tileexpand-power-idle-ac.png 两张参考图覆盖这两种状态。右侧 `DrawConclusion` 只放一个结论，用紧凑时长和目标词显示耗尽、充到 80%/100%、外接供电或估算状态。三种“给不出时长”的状态必须彼此可分，`ResolvePowerForecast` 因此给出不同文案：已达上限为“已到 / 80% / 80% 电池保护上限”；刚插上电、当前充电区间内电量还没涨满 1%（`BuildBatteryEta` 求斜率的前提）为“充电 / 到80% / 刚开始充电 · 等电量涨 1%”；插电但未在充电为“外接 / 未充电 / 接通电源 · 电池未在充电”。`MetricTileExpandForm.RunSelfTest` 断言三者的说明文字互不相同，且外接态不含“耗尽/续航”字样。小方块中心的瓦数是电池侧速率、不带符号，充放电打印出的数字完全一样，因此改用颜色区分：充电时 `MetricTileData.CenterAccent` 取 `DesignTokens.Colors.Warning`（黄），放电时留空走中性白；alert 仍优先于两者，`HasVisibleChange` 把 `CenterAccent` 计入重绘比较，充放电切换才会立即重画。曲线带占满全宽，近 24 小时峰值不再画成浮在曲线上的文字：自适应量程的峰值必然落在曲线顶行，而顶行正是左上标题块与右侧结论所在，浮动徽标在多数峰值位置会压住 `PWR`/主数值或被推离峰值点。峰值读数改为脚注条里的「24h 峰值 xx.x W」段（色块即功耗曲线图例，按实测宽度放不下时整段丢弃），曲线上只在峰值样本处画一个空心圈（`powerPeakAnchor` 与 `DrawSpark` 共用同一投影，在标题/结论遮罩之前绘制，落在文字下方时随曲线一起变淡）；底部 `DrawFooterBand` 是脚注条，最下是 9 px 电量条带十等分刻度。展开面板所有文字块（标题、限定语、结论、脚注、曲线标注）的防重叠由 `MetricTileExpandForm.RunTextCollisionSelfTest`（`--test`）守护：它在紧凑与大尺寸下渲染全部十三个面板的样例值与加宽值，以及 PWR 八种状态 × 11 个峰值位置，任意两个不同文字块的字形包围盒相交或文字越出面板即失败。`DrawPowerModeIndicator` 用叶片、仪表和闪电分别表示省电、平衡与性能档位，选中项着色并加下划线；系统省电模式是脚注条里的独立色块指示段。两者都是扁平只读投影，不画轨道、选中块或胶囊开关。电池保护 chip 移除后这一带里已无任何可点控件，整条脚注都是只读的。若快照只有节能状态而不知道基础电源模式，档位指示器不选择任何档位，不能把节能兜底冒充为已知基础档位。
 
 PWR 展开面板不含任何可点控件。原先脚注条右端那枚“80%保护 / 点击暂停 24h”可点 chip 已移除：暂停和恢复入口位于 GUARD 看板和操作盘，而当前生效的上限已由右侧结论直接说出（“到80%”/“到100%”/“已到 80%”），脚注里再放一份只读副本属于重复。`WidgetForm.TileColumn` 因此不再向面板注入 `BatteryCareRequest`，面板也不再声明自己的 `OnMouseUp`——`MetricTileExpandForm.RunSelfTest` 用反射断言这一点，防止以后又在这块只读面板上加回可点控件。充电目标仍按 `BatteryCarePauseActive` 选择：默认 80%，仅在记录显示保护已暂停时才用 100%；历史 ETA 的目标若与当前目标不一致或是放电 ETA，暂显示“充电”而不复用错误时长。
 
@@ -128,7 +132,7 @@ Win32_PerfFormattedData_Counters_ThermalZoneInformation
 
 `PowerThermalForm.BuildStripSnapshot()` 只读取 owner 缓存并返回新的 `PowerStripSnapshot`：
 
-- 功耗：known/charging/plugged-in/watts/battery/runtime。
+- 功耗：known/charging/plugged-in/watts/battery/runtime，以及插电掉电告警状态。
 - 状态：energy saver、电池保养暂停、电源模式文本。
 - 温度：zone 数、告警数、最高/平均温度、告警热点列表，以及带固件原始名称的完整 `ThermalZones` 克隆。
 

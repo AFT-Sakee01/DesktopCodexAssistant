@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>中央时钟 · 六个方案预览</title>
+<style>
+  :root {
+    --accent: #52d3ff;
+    --ink: #ecf0f2;
+    --muted: #cad3da;
+    --chrome-bg: #0f1013;
+    --chrome-line: #24262c;
+    --chrome-text: #e6e8eb;
+    --chrome-dim: #8d939c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--chrome-bg);
+    color: var(--chrome-text);
+    font: 15px/1.6 "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  }
+
+  /* ── page chrome ─────────────────────────────────────────── */
+  .bar {
+    position: sticky; top: 0; z-index: 5;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px;
+    padding: 12px 22px;
+    background: rgba(15, 16, 19, .92);
+    border-bottom: 1px solid var(--chrome-line);
+    backdrop-filter: blur(8px);
+  }
+  .bar h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: .04em; }
+  .bar .group { display: flex; align-items: center; gap: 8px; color: var(--chrome-dim); font-size: 13px; }
+  .bar button {
+    font: inherit; font-size: 13px; color: var(--chrome-text);
+    background: #1a1c21; border: 1px solid #2c2f36; border-radius: 6px;
+    padding: 4px 12px; cursor: pointer;
+  }
+  .bar button[aria-pressed="true"] { background: #e6e8eb; color: #0f1013; border-color: #e6e8eb; }
+  .bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  main { max-width: 1240px; margin: 0 auto; padding: 8px 22px 64px; }
+  .lede { color: var(--chrome-dim); font-size: 13px; margin: 14px 0 0; max-width: 78ch; }
+  section.concept { margin-top: 34px; }
+  .concept > header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+  .concept .tag {
+    font: 600 13px/1 "Segoe UI", sans-serif; letter-spacing: .08em;
+    width: 26px; height: 26px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #e6e8eb; color: #0f1013; transform: translateY(4px);
+  }
+  .concept h2 { margin: 0; font-size: 20px; font-weight: 600; }
+  .concept .idea { color: var(--chrome-dim); font-size: 14px; }
+  .facts {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0;
+    margin: 10px 0 0; padding: 0; list-style: none;
+    border: 1px solid var(--chrome-line); border-radius: 8px; overflow: hidden;
+  }
+  .facts li { padding: 9px 14px; font-size: 13px; border-left: 1px solid var(--chrome-line); }
+  .facts li:first-child { border-left: 0; }
+  .facts b { display: block; font-weight: 400; color: var(--chrome-dim); font-size: 12px; }
+  @media (max-width: 720px) {
+    .facts { grid-template-columns: 1fr; }
+    .facts li { border-left: 0; border-top: 1px solid var(--chrome-line); }
+    .facts li:first-child { border-top: 0; }
+  }
+
+  /* ── the mock 1440×900 desktop ───────────────────────────── */
+  .frame {
+    position: relative; width: 100%; aspect-ratio: 1440 / 900;
+    overflow: hidden; border-radius: 10px; border: 1px solid var(--chrome-line);
+  }
+  .stage {
+    position: absolute; left: 0; top: 0; width: 1440px; height: 900px;
+    transform-origin: 0 0; transform: scale(var(--s, .5));
+    color: var(--ink);
+    font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+  body[data-wall="dark"] .stage {
+    background: radial-gradient(120% 90% at 30% 20%, #171a24 0%, #0b0c11 55%, #08080b 100%);
+  }
+  body[data-wall="warm"] .stage {
+    background:
+      repeating-linear-gradient(90deg, rgba(255, 232, 200, .11) 0 46px, transparent 46px 118px, rgba(88, 36, 78, .13) 118px 168px, transparent 168px 262px),
+      repeating-linear-gradient(0deg, rgba(64, 26, 60, .20) 0 7px, transparent 7px 148px),
+      linear-gradient(158deg, #f0b68c 0%, #e68f86 30%, #c7708f 56%, #8a5fa0 80%, #5a4888 100%);
+  }
+  body[data-wall="bright"] .stage {
+    background: linear-gradient(150deg, #eef2f6 0%, #d6e0ea 50%, #b6c8dd 100%);
+  }
+  /* Faint stand-ins for the right tiles and the left dock tabs, for scale only. */
+  .edge { position: absolute; background: rgba(255, 255, 255, .16); box-shadow: 0 0 0 1px rgba(0, 0, 0, .18); }
+  .edge.tile { right: 0; width: 30px; height: 30px; border-radius: 50%; }
+  .edge.tab { left: 0; width: 5px; height: 30px; border-radius: 0 3px 3px 0; }
+  body[data-edges="off"] .edge { display: none; }
+
+  .center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  .glow { text-shadow: 0 2px 3px rgba(0, 0, 0, .36), 0 0 26px rgba(0, 0, 0, .30); }
+  .glow-s { text-shadow: 0 1px 2px rgba(0, 0, 0, .62), 0 0 4px rgba(0, 0, 0, .36), 0 0 14px rgba(0, 0, 0, .40); }
+  /* Small text needs more help once the wallpaper is not dark. */
+  body:not([data-wall="dark"]) .stage { --muted: #eef1f4; }
+  body[data-wall="bright"] .glow { text-shadow: 0 2px 3px rgba(0, 0, 0, .50), 0 0 10px rgba(0, 0, 0, .40), 0 0 34px rgba(0, 0, 0, .36); }
+  body[data-wall="bright"] .glow-s { text-shadow: 0 1px 2px rgba(0, 0, 0, .80), 0 0 5px rgba(0, 0, 0, .55), 0 0 16px rgba(0, 0, 0, .50); }
+  body[data-wall="bright"] .C svg { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .75)) drop-shadow(0 0 8px rgba(0, 0, 0, .35)); }
+  body[data-wall="bright"] .F .outline { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .75)) drop-shadow(0 0 8px rgba(0, 0, 0, .35)); }
+  .accent { color: var(--accent); }
+
+  /* ── A 地平线 ─────────────────────────────────────────────── */
+  .A { width: 960px; text-align: center; }
+  .A .time { display: flex; justify-content: center; font: 300 220px/.8 "Segoe UI Light", "Segoe UI", sans-serif; }
+  .A .time span { display: inline-block; width: .57em; }
+  .A .time .colon { width: .3em; opacity: .72; transform: translateY(-.055em); }
+  .A .line { position: relative; height: 2px; margin-top: 52px; background: rgba(255, 255, 255, .24); box-shadow: 0 1px 2px rgba(0, 0, 0, .35); }
+  .A .line .fill { position: absolute; left: 0; top: 0; height: 100%; background: var(--accent); }
+  .A .line .tick { position: absolute; top: 7px; width: 1px; height: 7px; background: rgba(255, 255, 255, .42); }
+  .A .row { display: flex; justify-content: space-between; align-items: baseline; margin-top: 22px; }
+  .A .date { font-size: 21px; color: var(--muted); letter-spacing: .06em; }
+  .A .sec { font: 600 27px/1 "Segoe UI Semibold", "Segoe UI", sans-serif; }
+
+  /* ── B 轻重 ───────────────────────────────────────────────── */
+  .B { text-align: center; }
+  .B .big { display: flex; justify-content: center; align-items: flex-start; gap: 20px; line-height: .8; }
+  .B .hh { font: 900 272px/.8 "Segoe UI Black", "Segoe UI", sans-serif; letter-spacing: -.01em; }
+  .B .mm { font: 300 272px/.8 "Segoe UI Light", "Segoe UI", sans-serif; }
+  .B .sec { font: 600 30px/1 "Segoe UI Semibold", "Segoe UI", sans-serif; margin: 12px 0 0 -4px; }
+  .B .rule { position: relative; height: 1px; margin-top: 44px; background: rgba(255, 255, 255, .26); }
+  .B .rule .fill { position: absolute; left: 0; top: -1px; height: 3px; background: var(--accent); }
+  .B .cap { margin-top: 20px; font-size: 21px; letter-spacing: .46em; text-indent: .46em; color: var(--muted); }
+
+  /* ── C 天文环 ─────────────────────────────────────────────── */
+  .C { width: 620px; height: 620px; }
+  .C svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .45)); }
+  .C .core { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-54%); text-align: center; }
+  .C .time { font: 300 132px/.9 "Segoe UI Light", "Segoe UI", sans-serif; }
+  .C .date { margin-top: 16px; font-size: 20px; letter-spacing: .08em; color: var(--muted); }
+  .C .sec { margin-top: 10px; font: 600 22px/1 "Segoe UI Semibold", "Segoe UI", sans-serif; letter-spacing: .1em; }
+
+  /* ── D 刻度带 ─────────────────────────────────────────────── */
+  .D { width: 1160px; text-align: center; }
+  .D .time { font: 300 168px/.8 "Segoe UI Light", "Segoe UI", sans-serif; }
+  .D .time .sec { font: 600 34px/1 "Segoe UI Semibold", "Segoe UI", sans-serif; margin-left: 14px; }
+  .D .tape {
+    position: relative; height: 84px; margin-top: 50px; overflow: hidden;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 20%, #000 80%, transparent 100%);
+            mask-image: linear-gradient(90deg, transparent 0, #000 20%, #000 80%, transparent 100%);
+  }
+  .D .strip { position: absolute; left: 50%; top: 0; height: 100%; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+  .D .mark { position: absolute; top: 0; width: 1px; background: rgba(255, 255, 255, .42); height: 12px; }
+  .D .mark.five { height: 22px; background: rgba(255, 255, 255, .72); }
+  .D .mark.hour { height: 34px; width: 2px; margin-left: -.5px; background: #fff; }
+  .D .lab { position: absolute; top: 46px; transform: translateX(-50%); font-size: 15px; color: var(--muted); white-space: nowrap; }
+  .D .lab.hour { font-size: 19px; color: var(--ink); top: 44px; }
+  .D .needle { position: absolute; left: 50%; top: 0; width: 2px; height: 40px; margin-left: -1px; background: var(--accent); box-shadow: 0 0 10px rgba(82, 211, 255, .6); }
+  .D .date { margin-top: 16px; font-size: 20px; letter-spacing: .08em; color: var(--muted); }
+
+  /* ── E 东方 ───────────────────────────────────────────────── */
+  .E { display: flex; align-items: center; gap: 54px; }
+  .E .col-date {
+    writing-mode: vertical-rl; font: 27px/1 "Yu Mincho", "DengXian", "SimSun", serif;
+    letter-spacing: .42em; color: var(--muted);
+  }
+  .E .nums { text-align: center; font: 300 246px/.8 "Yu Mincho Light", "Yu Mincho", "Cambria", serif; }
+  .E .nums .sep { width: 46%; height: 1px; margin: 34px auto 30px; background: rgba(255, 255, 255, .5); box-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+  .E .col-right { display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  .E .vline { position: relative; width: 1px; height: 330px; background: rgba(255, 255, 255, .28); }
+  .E .vline .fill { position: absolute; left: -1px; top: 0; width: 3px; background: #d6483a; }
+  .E .seal {
+    width: 50px; height: 50px; border-radius: 7px; background: #c63b2c;
+    display: flex; align-items: center; justify-content: center;
+    font: 600 25px/1 "Yu Mincho Demibold", "Yu Mincho", "Cambria", serif; color: #fff5ee;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .35), inset 0 0 0 2px rgba(255, 255, 255, .22);
+  }
+
+  /* ── F 镂空 ───────────────────────────────────────────────── */
+  .F { text-align: center; white-space: nowrap; }
+  /* Line-height 1.2 so the line box contains the whole glyph; the fill is clipped to that box. */
+  .F .giant { position: relative; display: inline-block; font: 700 440px/1.2 "Bahnschrift", "Segoe UI Semibold", sans-serif; font-stretch: 88%; letter-spacing: .01em; }
+  .F .outline { color: transparent; -webkit-text-stroke: 2.5px rgba(255, 255, 255, .78); filter: drop-shadow(0 2px 5px rgba(0, 0, 0, .42)); }
+  .F .level {
+    position: absolute; left: 0; top: 0; color: transparent;
+    background: linear-gradient(to top, rgba(82, 211, 255, .46) 0, rgba(82, 211, 255, .46) var(--lvl, 40%), transparent var(--lvl, 40%));
+    -webkit-background-clip: text; background-clip: text;
+  }
+  .F .info { margin-top: 40px; font-size: 23px; letter-spacing: .22em; text-indent: .22em; color: var(--muted); }
+  .F .info .hms { color: var(--ink); margin-left: 1.4em; }
+  .F .info .hms .accent { color: var(--accent); }
+</style>
+</head>
+<body data-wall="dark" data-edges="on">
+
+<div class="bar">
+  <h1>中央时钟 · 六个方案</h1>
+  <div class="group" id="walls">壁纸
+    <button data-wall="dark" aria-pressed="true">深色</button>
+    <button data-wall="warm" aria-pressed="false">暖色插画</button>
+    <button data-wall="bright" aria-pressed="false">亮色</button>
+  </div>
+  <div class="group">参考
+    <button id="edges" aria-pressed="true">显示左右两列</button>
+  </div>
+</div>
+
+<main>
+  <p class="lede">每个画框是一块 1440×900 的桌面（你屏幕的逻辑尺寸），时钟按真实比例摆在正中，正在按整秒走时。两侧的小点和短条只是右侧磁贴、左侧标签的位置示意。这是浏览器示意稿，选定后再用程序自己的渲染器出样张核对字体与投影。</p>
+
+  <section class="concept">
+    <header><span class="tag">A</span><h2>地平线</h2><span class="idea">一条横贯屏幕三分之二的细线托起时间，线就是这一分钟。</span></header>
+    <div class="frame"><div class="stage"><div class="center A">
+      <div class="time glow"><span data-k="h1"></span><span data-k="h2"></span><span class="colon">:</span><span data-k="m1"></span><span data-k="m2"></span></div>
+      <div class="line"><i class="fill" data-k="pct-w"></i></div>
+      <div class="row"><span class="date glow-s" data-k="date"></span><span class="sec accent glow-s" data-k="ss"></span></div>
+    </div></div></div>
+    <ul class="facts">
+      <li><b>占屏</b>宽 960，约屏宽的 67%；现在这版是 270</li>
+      <li><b>每秒重绘</b>进度线一段矩形 + 两位秒数，和现在一样轻</li>
+      <li><b>气质</b>现在这版的放大与舒展，最稳妥的"大气"</li>
+    </ul>
+  </section>
+
+  <section class="concept">
+    <header><span class="tag">B</span><h2>轻重</h2><span class="idea">小时用最重的字，分钟用最细的字，不要冒号，靠字重把两者分开。</span></header>
+    <div class="frame"><div class="stage"><div class="center B">
+      <div class="big glow"><span class="hh" data-k="hh"></span><span class="mm" data-k="mm"></span><span class="sec accent" data-k="ss"></span></div>
+      <div class="rule"><i class="fill" data-k="pct-w"></i></div>
+      <div class="cap glow-s" data-k="date-wide"></div>
+    </div></div></div>
+    <ul class="facts">
+      <li><b>占屏</b>宽约 680、高约 300，字高是现在的 2.4 倍</li>
+      <li><b>每秒重绘</b>右上角两位秒数 + 一段细线</li>
+      <li><b>气质</b>海报感、现代；小时在远处也一眼可读</li>
+    </ul>
+  </section>
+
+  <section class="concept">
+    <header><span class="tag">C</span><h2>天文环</h2><span class="idea">一圈 60 格刻度，秒是沿环行走的光点；外圈细弧是今天已经过去多少。</span></header>
+    <div class="frame"><div class="stage"><div class="center C">
+      <svg viewBox="-310 -310 620 620" aria-hidden="true">
+        <circle r="292" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1"/>
+        <circle r="292" fill="none" stroke="rgba(255,255,255,.62)" stroke-width="1.5" transform="rotate(-90)" data-k="day-arc"/>
+        <g data-k="ticks"></g>
+        <circle r="262" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" transform="rotate(-90)" data-k="sec-arc"/>
+        <circle r="7" fill="var(--accent)" data-k="sec-dot" style="filter: drop-shadow(0 0 8px rgba(82,211,255,.9))"/>
+      </svg>
+      <div class="core">
+        <div class="time glow" data-k="hm"></div>
+        <div class="date glow-s" data-k="date"></div>
+        <div class="sec accent glow-s" data-k="ss"></div>
+      </div>
+    </div></div></div>
+    <ul class="facts">
+      <li><b>占屏</b>直径 620，约屏高的 69%，是最有存在感的一个</li>
+      <li><b>每秒重绘</b>一段弧 + 一个光点 + 两位秒数；刻度环每分钟才画一次</li>
+      <li><b>气质</b>仪器、天文台；数字钟与表盘合一</li>
+    </ul>
+  </section>
+
+  <section class="concept">
+    <header><span class="tag">D</span><h2>刻度带</h2><span class="idea">时间是一条从右向左流过的刻度尺，指针不动，"现在"永远在正中。</span></header>
+    <div class="frame"><div class="stage"><div class="center D">
+      <div class="time glow"><span data-k="hm"></span><span class="sec accent" data-k="ss"></span></div>
+      <div class="tape"><div class="strip" data-k="strip"></div><i class="needle"></i></div>
+      <div class="date glow-s" data-k="date"></div>
+    </div></div></div>
+    <ul class="facts">
+      <li><b>占屏</b>宽 1160，约屏宽的 80%，两端渐隐，最宽的一个</li>
+      <li><b>每秒重绘</b>整条刻度带平移一小步（位图整体搬移），比 A 略重但仍在 1 ms 量级</li>
+      <li><b>气质</b>精密、航海仪表；一眼看出离整点和半点还有多远</li>
+    </ul>
+  </section>
+
+  <section class="concept">
+    <header><span class="tag">E</span><h2>东方</h2><span class="idea">时与分上下叠放，日期竖排在侧，秒落在一枚朱红印章里。</span></header>
+    <div class="frame"><div class="stage"><div class="center E">
+      <div class="col-date glow-s" data-k="date-cn"></div>
+      <div class="nums glow"><div data-k="hh"></div><div class="sep"></div><div data-k="mm"></div></div>
+      <div class="col-right"><div class="vline"><i class="fill" data-k="pct-h"></i></div><div class="seal" data-k="ss"></div></div>
+    </div></div></div>
+    <ul class="facts">
+      <li><b>占屏</b>宽约 520、高约 440，竖向构图，不横向铺开</li>
+      <li><b>每秒重绘</b>印章里的两位数 + 竖线一小段</li>
+      <li><b>气质</b>书卷、题款；朱红只用在印章这一处</li>
+    </ul>
+  </section>
+
+  <section class="concept">
+    <header><span class="tag">F</span><h2>镂空</h2><span class="idea">巨大的空心数字只有一圈描边，这一分钟过去多少，水位就升到多高。</span></header>
+    <div class="frame"><div class="stage"><div class="center F">
+      <div class="giant"><span class="outline" data-k="hm"></span><span class="level" data-k="hm-level"></span></div>
+      <div class="info glow-s"><span data-k="date"></span><span class="hms"><span data-k="hm"></span>:<span class="accent" data-k="ss"></span></span></div>
+    </div></div></div>
+    <ul class="facts">
+      <li><b>占屏</b>宽约 1000、字高 300，是 A 的两倍高；但点亮的像素最少</li>
+      <li><b>每秒重绘</b>数字内部的水位（一次带裁剪的填充），是六个里最重的，估计 2–4 ms</li>
+      <li><b>气质</b>建筑感、最大气；空心描边对 OLED 烧屏也最友好</li>
+    </ul>
+  </section>
+</main>
+
+<script>
+(function () {
+  var WEEK = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+  var DIGIT = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function cn(n) {
+    if (n <= 10) return DIGIT[n];
+    if (n < 20) return '十' + DIGIT[n - 10];
+    return DIGIT[Math.floor(n / 10)] + '十' + DIGIT[n % 10];
+  }
+  function all(key) { return document.querySelectorAll('[data-k="' + key + '"]'); }
+  function text(key, value) { all(key).forEach(function (el) { if (el.textContent !== value) el.textContent = value; }); }
+
+  // Scale every 1440×900 stage to its frame.
+  var frames = document.querySelectorAll('.frame');
+  function fit() {
+    frames.forEach(function (frame) {
+      frame.querySelector('.stage').style.setProperty('--s', frame.clientWidth / 1440);
+    });
+  }
+  new ResizeObserver(fit).observe(document.body);
+  fit();
+
+  // Stand-ins for the 13 right tiles and the 9 left dock tabs.
+  document.querySelectorAll('.stage').forEach(function (stage) {
+    for (var i = 0; i < 13; i++) {
+      var tile = document.createElement('i');
+      tile.className = 'edge tile';
+      tile.style.top = (208 + i * 34) + 'px';
+      stage.appendChild(tile);
+    }
+    for (var j = 0; j < 9; j++) {
+      var tab = document.createElement('i');
+      tab.className = 'edge tab';
+      tab.style.top = (208 + j * 51) + 'px';
+      stage.appendChild(tab);
+    }
+  });
+
+  // A: a tick every five seconds under the line.
+  document.querySelectorAll('.A .line').forEach(function (line) {
+    for (var i = 0; i <= 12; i++) {
+      var tick = document.createElement('i');
+      tick.className = 'tick';
+      tick.style.left = 'calc(' + (i / 12 * 100) + '% - ' + (i === 12 ? 1 : 0) + 'px)';
+      line.appendChild(tick);
+    }
+  });
+
+  // C: sixty ticks, every fifth one longer and brighter.
+  all('ticks').forEach(function (group) {
+    var svg = '';
+    for (var i = 0; i < 60; i++) {
+      var major = i % 5 === 0;
+      var a = i * 6 * Math.PI / 180;
+      var r1 = major ? 226 : 238, r2 = 248;
+      svg += '<line x1="' + (Math.sin(a) * r1).toFixed(2) + '" y1="' + (-Math.cos(a) * r1).toFixed(2) +
+        '" x2="' + (Math.sin(a) * r2).toFixed(2) + '" y2="' + (-Math.cos(a) * r2).toFixed(2) +
+        '" stroke="rgba(255,255,255,' + (major ? .85 : .36) + ')" stroke-width="' + (major ? 2 : 1) + '"/>';
+    }
+    group.innerHTML = svg;
+  });
+
+  // D: the tape is rebuilt once a minute and only shifted in between.
+  var STEP = 24;
+  var tapeMinute = -1;
+  function buildTape(now) {
+    var base = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes());
+    var html = '';
+    for (var k = -26; k <= 27; k++) {
+      var t = new Date(base.getTime() + k * 60000);
+      var m = t.getMinutes();
+      var cls = m === 0 ? 'mark hour' : (m % 5 === 0 ? 'mark five' : 'mark');
+      html += '<i class="' + cls + '" style="left:' + (k * STEP) + 'px"></i>';
+      if (m === 0) {
+        html += '<span class="lab hour" style="left:' + (k * STEP) + 'px">' + pad(t.getHours()) + ':00</span>';
+      } else if (m % 10 === 0) {
+        html += '<span class="lab" style="left:' + (k * STEP) + 'px">' + pad(m) + '</span>';
+      }
+    }
+    all('strip').forEach(function (strip) { strip.innerHTML = html; });
+  }
+
+  // F: where the digits' ink sits inside their line box, as percentages measured up from the box
+  // bottom. Measured from the real font so the water level starts at the foot of the digits and
+  // ends at their top, and so the caption can sit a fixed distance under the ink.
+  var inkF = { bottom: 20, top: 85 };
+  function measureF() {
+    var giant = document.querySelector('.F .giant');
+    if (!giant) return;
+    var style = getComputedStyle(giant);
+    var size = parseFloat(style.fontSize);
+    var lineBox = parseFloat(style.lineHeight);
+    var ctx = document.createElement('canvas').getContext('2d');
+    ctx.font = style.fontWeight + ' ' + size + 'px ' + style.fontFamily;
+    var metrics = ctx.measureText('0123456789');
+    if (!(metrics.fontBoundingBoxAscent > 0)) return;
+    var content = metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
+    var baseline = (lineBox - content) / 2 + metrics.fontBoundingBoxAscent;
+    var inkTop = baseline - metrics.actualBoundingBoxAscent;
+    var inkBottom = baseline + metrics.actualBoundingBoxDescent;
+    inkF.bottom = (lineBox - inkBottom) / lineBox * 100;
+    inkF.top = (lineBox - inkTop) / lineBox * 100;
+    // Pull the block's edges in to the ink so the giant digits, not their empty line box, are
+    // what gets centred, and the caption sits 44px under them.
+    giant.style.marginTop = (-inkTop) + 'px';
+    document.querySelector('.F .info').style.marginTop = (44 - (lineBox - inkBottom)) + 'px';
+  }
+  measureF();
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(measureF); }
+
+  function arc(key, radius, fraction) {
+    var c = 2 * Math.PI * radius;
+    all(key).forEach(function (el) { el.setAttribute('stroke-dasharray', (c * fraction).toFixed(2) + ' ' + c.toFixed(2)); });
+  }
+
+  function render() {
+    var now = new Date();
+    var h = now.getHours(), m = now.getMinutes(), s = now.getSeconds();
+    var hh = pad(h), mm = pad(m), ss = pad(s);
+    var frac = s / 60;
+
+    text('h1', hh[0]); text('h2', hh[1]); text('m1', mm[0]); text('m2', mm[1]);
+    text('hh', hh); text('mm', mm); text('ss', ss);
+    text('hm', hh + ':' + mm);
+    text('hm-level', hh + ':' + mm);
+    text('date', (now.getMonth() + 1) + '月' + now.getDate() + '日 ' + WEEK[now.getDay()]);
+    text('date-wide', WEEK[now.getDay()] + '　' + (now.getMonth() + 1) + '月' + now.getDate() + '日');
+    text('date-cn', cn(now.getMonth() + 1) + '月' + cn(now.getDate()) + '日　' + WEEK[now.getDay()]);
+
+    all('pct-w').forEach(function (el) { el.style.width = (frac * 100) + '%'; });
+    all('pct-h').forEach(function (el) { el.style.height = (frac * 100) + '%'; });
+
+    arc('sec-arc', 262, frac);
+    arc('day-arc', 292, (h * 3600 + m * 60 + s) / 86400);
+    var a = frac * 2 * Math.PI;
+    all('sec-dot').forEach(function (el) {
+      el.setAttribute('cx', (Math.sin(a) * 262).toFixed(2));
+      el.setAttribute('cy', (-Math.cos(a) * 262).toFixed(2));
+    });
+
+    var minuteKey = h * 60 + m;
+    if (minuteKey !== tapeMinute) { tapeMinute = minuteKey; buildTape(now); }
+    all('strip').forEach(function (strip) { strip.style.transform = 'translateX(' + (-frac * STEP) + 'px)'; });
+
+    // F: the fill rises from the bottom of the digits' ink to its top.
+    document.querySelectorAll('.F .level').forEach(function (el) {
+      el.style.setProperty('--lvl', (inkF.bottom + frac * (inkF.top - inkF.bottom)) + '%');
+    });
+
+    // Aim the next update just past the next second boundary, the way the real clock does.
+    setTimeout(render, 1000 - now.getMilliseconds() + 2);
+  }
+  render();
+
+  document.getElementById('walls').addEventListener('click', function (e) {
+    var button = e.target.closest('button');
+    if (!button) return;
+    document.body.dataset.wall = button.dataset.wall;
+    this.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b === button)); });
+  });
+  document.getElementById('edges').addEventListener('click', function () {
+    var on = document.body.dataset.edges !== 'on';
+    document.body.dataset.edges = on ? 'on' : 'off';
+    this.setAttribute('aria-pressed', String(on));
+  });
+})();
+</script>
+</body>
+</html>

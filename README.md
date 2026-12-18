@@ -1,6 +1,6 @@
 # Desktop Codex Assistant（UX3407N / UX3607O 专调版）
 
-适用版本：2.0.1.36
+适用版本：2.0.1.37
 
 A Windows-on-Arm desktop workspace for AI-assisted development: thirteen right-edge metric/quota tiles, ten left-edge dock tabs and boards, a centre widget section with a clock, an operation panel, and an on-demand settings window. Sampling and Radar coordination run in hidden owners. Tuned for ASUS UX3407N / UX3607O; ARM64 is the formal build target.
 
@@ -55,7 +55,7 @@ DesktopCodexAssistant.exe --stop   # 停止正在运行的实例
 |---|---|
 | 帮助 | `help` / `--help` / `-h` / `/?`：显示全局入口；`--guard help` / `--guard --help`：显示 GUARD 命令、退出码与自动化检查要点；均不要求常驻实例运行 |
 | 运行模式 | `--desktop-parent` / `--workerw`（桌面宿主层）、`--night-proof`、`--restart-after-pid <pid>` |
-| 自检 | `--test`、`--test-logger`、`--test-layout`、`--test-settings-bindings`、`--test-display-recovery`、`--test-operation-panel`、`--test-errorsboard-live`（只读本机事件/进程并验证临时元数据）、`--test-codex-task-monitor`、`--test-specboard-manager`、`--test-settings-open-close [--iterations N]`、`--test-radar-display-lifecycle [--iterations N]` |
+| 自检 | `--test`、`--test-logger`、`--test-layout`、`--test-settings-bindings`、`--test-display-recovery`、`--test-operation-panel`、`--test-errorsboard-live`（只读本机事件/进程并验证临时元数据）、`--test-codex-task-monitor`、`--test-specboard-manager`、`--test-settings-open-close [--iterations N]`、`--test-radar-display-lifecycle [--iterations N]`。所有 `--test*` 默认转到私有隐藏桌面上的子进程运行，收不到用户输入也不会抢前台；自检的日志、历史与缓存写在每次运行独立的临时目录并在结束时删除，不读写正式数据目录；退出码 `3` 表示隔离本身失败、自检未运行；`--selftest-user-desktop` 改回当前桌面（仅调试） |
 | WSL 实机自检 | `--test-wslgit-live [--repo <WSL本地路径>]` |
 | 渲染采样（离屏出 PNG） | `--render-networkmonitor` / `--render-operation` / `--render-tilecolumn` / `--render-resetspeedboard` / `--render-systemdayboard` / `--render-errorsboard` / `--render-calendarboard` / `--render-wslgitboard` / `--render-centerclock`，以及带模式参数的 `--render-specboard <sample|current>`、`--render-specboardmanager <sample|current>`、`--render-guard <sample|current>`；均支持 `--out <目录>` |
 | 数据共享 | `--balances`：从正在运行的正式实例读取 Codex、Claude、DeepSeek 与 Antigravity 当前余额快照，stdout 输出单行 JSON；不刷新数据、不读取凭据 |

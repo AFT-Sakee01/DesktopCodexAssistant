@@ -30,6 +30,8 @@ internal static class Logger
     private static int infoBufferBytes;
     private static bool shuttingDown;
     // Test-only path redirection is changed together with the buffered state under SyncRoot.
+    // Set for the whole process by RedirectStorageForSelfTest, and swapped temporarily by
+    // RunWriteFailureSelfTest; never set in a formal run.
     private static volatile string storageDirectoryOverride;
     private static readonly Regex SensitiveHeaderPattern = new Regex(
         @"(?<prefix>\b(?:authorization|proxy[_-]?authorization|cookie|set[_-]?cookie)\s*[:=]\s*)(?<value>.*?)(?=(?:[\s,;&]+(?:error[_-]?code|correlation[_-]?id)\s*[:=])|[\r\n]|$)",
@@ -71,6 +73,23 @@ internal static class Logger
             return Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 ProductIdentity.MachineName);
+        }
+    }
+
+    // 把整个数据根目录指到自检的隔离目录；唯一调用方是 SelfTestDataIsolation.TryActivate。
+    // 所有运行数据路径都由 DirectoryPath 派生，所以这一处同时改掉日志、历史、缓存、设置和状态文件的
+    // 读写位置。必须在第一条日志之前调用：缓冲的 INFO 写入刷盘时刻的目录。
+    // RunWriteFailureSelfTest 临时换目录时保存并恢复的"上一个值"就是这里设置的隔离目录。
+    internal static void RedirectStorageForSelfTest(string directoryPath)
+    {
+        if (string.IsNullOrWhiteSpace(directoryPath))
+        {
+            throw new ArgumentException("A self-test storage directory is required.", "directoryPath");
+        }
+
+        lock (SyncRoot)
+        {
+            storageDirectoryOverride = directoryPath;
         }
     }
 

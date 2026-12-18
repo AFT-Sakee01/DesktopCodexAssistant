@@ -45,6 +45,7 @@ internal sealed partial class PowerThermalForm : LayeredWidgetFormBase
     private NativeMethods.EffectivePowerModeCallback effectivePowerModeCallback;
     private PowerReading cachedPowerReading;
     private DateTime cachedPowerReadingUtc;
+    private readonly BatteryDrainMonitor batteryDrainMonitor = new BatteryDrainMonitor();
     private List<ThermalReading> cachedThermalReadings = new List<ThermalReading>();
     private DateTime cachedThermalReadingsUtc;
 
@@ -80,6 +81,7 @@ internal sealed partial class PowerThermalForm : LayeredWidgetFormBase
     {
         public bool PowerSampled { get; set; }
         public PowerReading Power { get; set; }
+        public long? PowerSampleTimestamp { get; set; }
         public bool ThermalSampled { get; set; }
         public List<ThermalReading> ThermalReadings { get; set; }
         public DateTime SampledUtc { get; set; }
@@ -348,6 +350,7 @@ internal sealed partial class PowerThermalForm : LayeredWidgetFormBase
         if (e.Reason == SessionSwitchReason.SessionLock)
         {
             this.sessionActive = false;
+            this.batteryDrainMonitor.Reset(Stopwatch.GetTimestamp());
             this.displayResumePrimePending = true;
             ScheduleNextSamplingTick();
             return;
@@ -366,6 +369,7 @@ internal sealed partial class PowerThermalForm : LayeredWidgetFormBase
         if (eventType == NativeMethods.PBT_APMSUSPEND)
         {
             this.powerSuspended = true;
+            this.batteryDrainMonitor.Reset(Stopwatch.GetTimestamp());
             this.displayResumePrimePending = true;
             ScheduleNextSamplingTick();
             return;
@@ -408,6 +412,7 @@ internal sealed partial class PowerThermalForm : LayeredWidgetFormBase
                 }
                 else
                 {
+                    this.batteryDrainMonitor.Reset(Stopwatch.GetTimestamp());
                     this.displayResumePrimePending = true;
                     ScheduleNextSamplingTick();
                 }
@@ -416,8 +421,13 @@ internal sealed partial class PowerThermalForm : LayeredWidgetFormBase
             return;
         }
 
-        if (setting.PowerSetting == NativeMethods.GUID_ACDC_POWER_SOURCE ||
-            setting.PowerSetting == NativeMethods.GUID_BATTERY_PERCENTAGE_REMAINING ||
+        if (setting.PowerSetting == NativeMethods.GUID_ACDC_POWER_SOURCE)
+        {
+            // Even a quick unplug/replug between samples ends the observed AC period.
+            this.batteryDrainMonitor.Reset(Stopwatch.GetTimestamp());
+            RequestSampling(true, false, true);
+        }
+        else if (setting.PowerSetting == NativeMethods.GUID_BATTERY_PERCENTAGE_REMAINING ||
             setting.PowerSetting == NativeMethods.GUID_POWERSCHEME_PERSONALITY ||
             setting.PowerSetting == NativeMethods.GUID_POWER_SAVING_STATUS)
         {
@@ -530,6 +540,7 @@ internal sealed partial class PowerThermalForm : LayeredWidgetFormBase
 
     public void PrepareForDisplaySuspend()
     {
+        this.batteryDrainMonitor.Reset(Stopwatch.GetTimestamp());
         this.powerSuspended = true;
         this.displayActive = false;
         this.displayResumePrimePending = true;
@@ -722,6 +733,7 @@ internal sealed partial class PowerThermalForm : LayeredWidgetFormBase
             {
                 if (readPower)
                 {
+                    result.PowerSampleTimestamp = Stopwatch.GetTimestamp();
                     result.Power = ReadPowerReading();
                     result.PowerSampled = true;
                 }
@@ -780,6 +792,11 @@ internal sealed partial class PowerThermalForm : LayeredWidgetFormBase
         {
             this.cachedPowerReading = result.Power;
             this.cachedPowerReadingUtc = result.SampledUtc;
+        }
+
+        if (result.PowerSampleTimestamp.HasValue && IsSamplingAllowed())
+        {
+            this.batteryDrainMonitor.Update(result.Power, result.PowerSampleTimestamp.Value);
         }
 
         if (result.ThermalSampled)
@@ -1063,8 +1080,9 @@ internal sealed partial class PowerThermalForm : LayeredWidgetFormBase
         try
         {
             PowerStatus powerStatus = SystemInformation.PowerStatus;
-            noSystemBattery =
-                (powerStatus.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) != 0;
+            BatteryChargeStatus chargeStatus = powerStatus.BatteryChargeStatus;
+            noSystemBattery = chargeStatus != BatteryChargeStatus.Unknown &&
+                (chargeStatus & BatteryChargeStatus.NoSystemBattery) != 0;
             PowerLineStatus lineStatus = powerStatus.PowerLineStatus;
             if (lineStatus != PowerLineStatus.Unknown)
             {
@@ -1078,7 +1096,7 @@ internal sealed partial class PowerThermalForm : LayeredWidgetFormBase
             }
 
             float batteryPercent = powerStatus.BatteryLifePercent;
-            if (batteryPercent >= 0.0f && batteryPercent <= 1.0f)
+            if (!noSystemBattery && batteryPercent >= 0.0f && batteryPercent <= 1.0f)
             {
                 reading.BatteryPercentKnown = true;
                 reading.BatteryPercent = (int)Math.Round(batteryPercent * 100.0f);
@@ -1225,6 +1243,7 @@ internal sealed partial class PowerThermalForm : LayeredWidgetFormBase
 
     internal static void RunPowerReadingSelfTest()
     {
+        RunBatteryDrainMonitorSelfTest();
         PowerReading idle = new PowerReading();
         ApplyBatteryStatus(ref idle, (uint)0, (uint)0, false, false, true);
         if (!idle.PluggedInKnown ||
